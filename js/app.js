@@ -324,10 +324,14 @@ function renderDashboard(s) {
     ? Number(state.settings.dailyLimitOverrides[todayISO])
     : Number(state.settings.dailyLimitDefault) || 0;
   const todaySpent = todaySummary.totalExpense;
-  const todayRem = todayLimit - todaySpent;
+  const rawTodayRem = todayLimit - todaySpent;
+  // Remaining allowed today cannot exceed actual current balance
+  const maxBySaldo = Math.max(0, s.totalSaldoSekarang);
+  const todayRem = rawTodayRem > 0 ? Math.min(rawTodayRem, maxBySaldo) : rawTodayRem;
+  const cappedBySaldo = todayLimit > 0 && rawTodayRem > maxBySaldo;
   const todayPct = todayLimit > 0 ? Math.round((todaySpent / todayLimit) * 100) : 0;
   const todayStatus =
-    todayLimit <= 0 ? 'none' : todaySpent > todayLimit ? 'over' : todayPct >= 80 ? 'warning' : 'ok';
+    todayLimit <= 0 ? 'none' : todaySpent > todayLimit ? 'over' : todayPct >= 80 || cappedBySaldo ? 'warning' : 'ok';
 
   const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
   const recentTx = s.transactions.slice(0, 5);
@@ -422,7 +426,11 @@ function renderDashboard(s) {
                <div class="breakdown-bar-fill" style="width:${Math.min(100, todayPct)}%;background:${todayStatus === 'over' ? 'var(--danger)' : todayStatus === 'warning' ? 'var(--warning)' : 'var(--primary)'}"></div>
              </div>
              <div class="goal-amounts">
-               <span>${todayRem >= 0 ? `Boleh keluar lagi: <strong>${formatIDR(todayRem)}</strong>` : `Melewati limit harian: <strong style="color:var(--danger);">${formatIDR(Math.abs(todayRem))}</strong>`}</span>
+               <span>${
+                 todayRem >= 0
+                   ? `Boleh keluar lagi: <strong>${formatIDR(todayRem)}</strong>${cappedBySaldo ? ' (dibatasi saldo)' : ''}`
+                   : `Melewati limit harian: <strong style="color:var(--danger);">${formatIDR(Math.abs(todayRem))}</strong>`
+               }</span>
                <span>Limit ${formatIDR(todayLimit)}</span>
              </div>`
           : ''
@@ -2749,11 +2757,13 @@ function openPlanModal(plan = null) {
 // ==========================================
 function openDailyLimitModal() {
   const todayISO = toISODate(new Date());
+  const s = getSummary(state.periodKey);
+  const maxAllowed = Math.max(0, s.totalSaldoSekarang);
   const overrides = state.settings.dailyLimitOverrides || {};
   const todayVal = Number(overrides[todayISO]) || 0;
   const defVal = Number(state.settings.dailyLimitDefault) || 0;
 
-  $('#daily-limit-today-label').textContent = `Limit Khusus Hari Ini (${formatDateID(todayISO)})`;
+  $('#daily-limit-today-label').textContent = `Limit Khusus Hari Ini (${formatDateID(todayISO)}) • Maks: ${formatIDR(maxAllowed)}`;
   $('#daily-limit-today').value = todayVal > 0 ? formatMoneyInput(todayVal) : '';
   $('#daily-limit-default').value = defVal > 0 ? formatMoneyInput(defVal) : '';
 
@@ -3573,8 +3583,17 @@ async function boot() {
   $('#form-daily-limit').addEventListener('submit', async (e) => {
     e.preventDefault();
     const todayISO = toISODate(new Date());
+    const s = getSummary(state.periodKey);
+    const maxAllowed = Math.max(0, s.totalSaldoSekarang);
     const todayVal = parseMoneyInput($('#daily-limit-today').value);
     const defVal = parseMoneyInput($('#daily-limit-default').value);
+
+    if (todayVal > maxAllowed) {
+      return showToast(`Limit hari ini tidak boleh melebihi Saldo Sekarang (${formatIDR(maxAllowed)})`);
+    }
+    if (defVal > maxAllowed) {
+      return showToast(`Limit harian tidak boleh melebihi Saldo Sekarang (${formatIDR(maxAllowed)})`);
+    }
 
     const nextOverrides = { ...(state.settings.dailyLimitOverrides || {}) };
     if (todayVal > 0) nextOverrides[todayISO] = todayVal;
