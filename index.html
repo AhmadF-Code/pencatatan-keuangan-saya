@@ -157,6 +157,12 @@
           <span>Jadikan <strong>template wajib bulanan</strong> (muncul otomatis bulan depan)</span>
         </label>
 
+        <!-- Auto-apply Monthly Wajib Templates (only for new Income when unpaid templates exist) -->
+        <label id="tx-apply-bills-wrap" class="checkbox-row hidden">
+          <input type="checkbox" id="tx-apply-bills" />
+          <span id="tx-apply-bills-label"></span>
+        </label>
+
         <div class="modal-actions">
           <button type="button" id="btn-delete-tx" class="btn danger hidden">Hapus</button>
           <button type="submit" class="btn primary flex-1">Simpan</button>

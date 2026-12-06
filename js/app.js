@@ -286,16 +286,21 @@ function renderDashboard(s) {
       }
     </div>
 
-    <!-- Unpaid Bills Reminder -->
+    <!-- Unpaid Bills Reminder + 1-Tap Apply -->
     ${
       s.unpaidBillsCount > 0
         ? `
-      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <div>
-          <div class="card-title inline-icon-text">${icon('calendar', 15)} ${s.unpaidBillsCount} Tagihan Wajib Belum Dibayar</div>
-          <div class="hint">Total ${formatIDR(s.unpaidBillsTotal)} (sudah diamankan di mode Otomatis)</div>
+      <div class="card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <div class="card-title inline-icon-text">${icon('calendar', 15)} ${s.unpaidBillsCount} Template Wajib Belum Diterapkan</div>
+            <div class="hint">Total ${formatIDR(s.unpaidBillsTotal)} untuk ${s.range.label}</div>
+          </div>
         </div>
-        <button class="btn sm primary" id="btn-goto-bills">Lihat</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn sm primary flex-1 inline-icon-text" style="justify-content:center;" id="btn-dash-apply-bills">${icon('zap', 14)} Terapkan Semua</button>
+          <button class="btn sm" id="btn-goto-bills">Lihat Daftar</button>
+        </div>
       </div>`
         : ''
     }
@@ -387,6 +392,14 @@ function renderDashboard(s) {
 
   $('#btn-set-manual-now')?.addEventListener('click', openSettingsModal);
 
+  $('#btn-dash-apply-bills')?.addEventListener('click', async () => {
+    const count = await applyUnpaidBillsForPeriod(state.periodKey);
+    if (count > 0) {
+      await loadAllData();
+      showToast(`${count} pengeluaran wajib bulan ini langsung diterapkan`);
+      renderAll();
+    }
+  });
   $('#btn-goto-bills')?.addEventListener('click', () => {
     state.planTab = 'bills';
     switchView('plan');
@@ -945,6 +958,32 @@ function renderGoalCard(goal) {
   `;
 }
 
+async function applyUnpaidBillsForPeriod(periodKey) {
+  const s = getSummary(periodKey);
+  const unpaid = s.billsStatus.filter((b) => !b.isPaid);
+  if (unpaid.length === 0) return 0;
+
+  const today = toISODate(new Date());
+  const range = s.range;
+  const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
+
+  for (const bill of unpaid) {
+    await putOne('transactions', {
+      id: generateId('tx'),
+      type: 'expense',
+      nature: 'wajib',
+      categoryId: bill.categoryId,
+      amount: Number(bill.amount),
+      date: payDate,
+      note: bill.name,
+      billId: bill.id,
+      billPeriod: periodKey,
+      createdAt: Date.now()
+    });
+  }
+  return unpaid.length;
+}
+
 function renderBillsSection(container, s) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
@@ -954,26 +993,40 @@ function renderBillsSection(container, s) {
   );
   const unpaidCount = s.billsStatus.filter((b) => !b.isPaid).length;
 
+  // Check if previous period had Wajib transactions (useful when starting a new month with no templates yet)
+  const prevSummary = getSummary(shiftPeriodKey(state.periodKey, -1));
+  const prevWajibTx =
+    state.bills.length === 0
+      ? prevSummary.transactions.filter((tx) => tx.type === 'expense' && tx.nature === 'wajib')
+      : [];
+
   container.innerHTML = `
     <div class="card">
       <div class="card-header">
         <div>
           <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Template Pengeluaran Wajib</h2>
-          <p class="hint">Otomatis muncul ulang setiap bulan & mengamankan jatah jajan di Mode Otomatis.</p>
+          <p class="hint">Otomatis muncul ulang setiap bulan & bisa langsung diterapkan saat input gaji.</p>
         </div>
         <button class="btn sm primary" id="btn-add-bill">+ Tambah</button>
       </div>
-      <div class="summary-grid two-col" style="margin-bottom:${unlinkedWajibTx.length > 0 || unpaidCount > 1 ? '10px' : '0'};">
+      <div class="summary-grid two-col" style="margin-bottom:${unlinkedWajibTx.length > 0 || prevWajibTx.length > 0 || unpaidCount > 0 ? '10px' : '0'};">
         <div class="stat-box">
-          <span class="stat-label">Belum Dibayar</span>
+          <span class="stat-label">Belum Diterapkan</span>
           <span class="stat-val danger">${formatIDR(s.unpaidBillsTotal)}</span>
         </div>
         <div class="stat-box">
-          <span class="stat-label">Sudah Dibayar</span>
+          <span class="stat-label">Sudah Diterapkan</span>
           <span class="stat-val income">${formatIDR(s.paidBillsTotal)}</span>
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
+        ${
+          prevWajibTx.length > 0
+            ? `<button class="btn sm primary inline-icon-text" id="btn-import-prev-wajib" style="width:100%;justify-content:center;">
+                 ${icon('download', 14)} Impor ${prevWajibTx.length} Pengeluaran Wajib dari ${prevSummary.range.shortLabel}
+               </button>`
+            : ''
+        }
         ${
           unlinkedWajibTx.length > 0
             ? `<button class="btn sm inline-icon-text" id="btn-import-wajib-tpl" style="width:100%;justify-content:center;">
@@ -982,9 +1035,9 @@ function renderBillsSection(container, s) {
             : ''
         }
         ${
-          unpaidCount > 1
+          unpaidCount > 0
             ? `<button class="btn sm primary inline-icon-text" id="btn-pay-all-bills" style="width:100%;justify-content:center;">
-                 ${icon('check', 14)} Tandai Semua (${unpaidCount}) Sudah Dibayar Bulan Ini
+                 ${icon('check', 14)} Terapkan Semua (${unpaidCount}) Wajib Bulan Ini
                </button>`
             : ''
         }
@@ -1025,6 +1078,24 @@ function renderBillsSection(container, s) {
 
   $('#btn-add-bill')?.addEventListener('click', () => openBillModal(null));
 
+  $('#btn-import-prev-wajib')?.addEventListener('click', async () => {
+    for (const tx of prevWajibTx) {
+      const cat = catMap.get(tx.categoryId);
+      const dayNum = Math.max(1, Math.min(28, Number((tx.date || '').split('-')[2]) || 1));
+      await putOne('bills', {
+        id: generateId('bill'),
+        name: tx.note || cat?.name || 'Pengeluaran Wajib',
+        amount: Number(tx.amount),
+        categoryId: tx.categoryId,
+        dueDay: dayNum,
+        active: true
+      });
+    }
+    await loadAllData();
+    showToast(`${prevWajibTx.length} pos wajib dari ${prevSummary.range.shortLabel} diimpor jadi template`);
+    renderAll();
+  });
+
   $('#btn-import-wajib-tpl')?.addEventListener('click', async () => {
     for (const tx of unlinkedWajibTx) {
       const cat = catMap.get(tx.categoryId);
@@ -1051,29 +1122,12 @@ function renderBillsSection(container, s) {
   });
 
   $('#btn-pay-all-bills')?.addEventListener('click', async () => {
-    const unpaid = s.billsStatus.filter((b) => !b.isPaid);
-    if (unpaid.length === 0) return;
-    const today = toISODate(new Date());
-    const range = s.range;
-    const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
-
-    for (const bill of unpaid) {
-      await putOne('transactions', {
-        id: generateId('tx'),
-        type: 'expense',
-        nature: 'wajib',
-        categoryId: bill.categoryId,
-        amount: Number(bill.amount),
-        date: payDate,
-        note: bill.name,
-        billId: bill.id,
-        billPeriod: state.periodKey,
-        createdAt: Date.now()
-      });
+    const count = await applyUnpaidBillsForPeriod(state.periodKey);
+    if (count > 0) {
+      await loadAllData();
+      showToast(`${count} pengeluaran wajib bulan ini diterapkan`);
+      renderAll();
     }
-    await loadAllData();
-    showToast(`${unpaid.length} pengeluaran wajib dicatat lunas`);
-    renderAll();
   });
 
   container.querySelectorAll('[data-edit-bill]').forEach((node) => {
@@ -1197,9 +1251,20 @@ function populateTxGoalSelect(type, selectedGoalId = '') {
 
 function updateTxTemplateVisibility() {
   const isEditing = Boolean($('#tx-id').value);
-  const show = !isEditing && currentTxType === 'expense' && currentTxNature === 'wajib';
-  $('#tx-template-wrap').classList.toggle('hidden', !show);
-  if (!show) $('#tx-save-template').checked = false;
+  const showSaveTpl = !isEditing && currentTxType === 'expense' && currentTxNature === 'wajib';
+  $('#tx-template-wrap').classList.toggle('hidden', !showSaveTpl);
+  if (!showSaveTpl) $('#tx-save-template').checked = false;
+
+  // For new Income: offer auto-applying unpaid monthly Wajib templates right away
+  const s = getSummary(state.periodKey);
+  const showApplyBills = !isEditing && currentTxType === 'income' && s.unpaidBillsCount > 0;
+  $('#tx-apply-bills-wrap').classList.toggle('hidden', !showApplyBills);
+  if (showApplyBills) {
+    $('#tx-apply-bills-label').innerHTML =
+      `Langsung terapkan <strong>${s.unpaidBillsCount} Template Wajib</strong> bulan ini (<strong>-${formatIDR(s.unpaidBillsTotal)}</strong>)`;
+  } else {
+    $('#tx-apply-bills').checked = false;
+  }
 }
 
 function setTxType(type) {
@@ -1747,16 +1812,25 @@ async function boot() {
       createdAt: existing?.createdAt || Date.now()
     });
 
+    // Auto-apply unpaid Wajib templates when recording Income if checked
+    let appliedBillsCount = 0;
+    if (!existing && currentTxType === 'income' && $('#tx-apply-bills').checked) {
+      await loadAllData();
+      appliedBillsCount = await applyUnpaidBillsForPeriod(state.periodKey);
+    }
+
     await loadAllData();
     closeModal('modal-tx');
     showToast(
-      billId && !existing
-        ? 'Transaksi dicatat & disimpan ke Template Wajib bulanan'
-        : existing
-          ? 'Transaksi diperbarui'
-          : currentTxType === 'saving'
-            ? 'Tabungan dicatat'
-            : 'Transaksi dicatat'
+      appliedBillsCount > 0
+        ? `Pemasukan dicatat & ${appliedBillsCount} template wajib langsung diterapkan`
+        : billId && !existing
+          ? 'Transaksi dicatat & disimpan ke Template Wajib bulanan'
+          : existing
+            ? 'Transaksi diperbarui'
+            : currentTxType === 'saving'
+              ? 'Tabungan dicatat'
+              : 'Transaksi dicatat'
     );
     renderAll();
   });
