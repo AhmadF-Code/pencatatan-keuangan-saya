@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>DompetKu — Monitoring Keuangan</title>
-  <link rel="stylesheet" href="./css/style.css?v=29" />
+  <link rel="stylesheet" href="./css/style.css?v=31" />
 </head>
 <body>
   <div class="app-shell">
@@ -455,6 +455,40 @@
         </label>
         <div class="modal-actions">
           <button type="submit" class="btn primary flex-1">Simpan Pembayaran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Atur Limit Pengeluaran Harian -->
+  <div id="modal-daily-limit" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-daily-limit-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-daily-limit-title">Limit Pengeluaran Harian</h2>
+        <button class="close-btn" data-close="modal-daily-limit" aria-label="Tutup">✕</button>
+      </div>
+      <form id="form-daily-limit" class="modal-body">
+        <div class="field">
+          <label for="daily-limit-today" id="daily-limit-today-label">Limit Khusus Hari Ini (Rp)</label>
+          <input type="text" id="daily-limit-today" inputmode="numeric" autocomplete="off" data-money="true" placeholder="Kosongkan untuk pakai limit standar" />
+          <div class="quick-amounts" id="daily-limit-quicks">
+            <button type="button" class="chip-btn" data-dlim="50000">50rb</button>
+            <button type="button" class="chip-btn" data-dlim="100000">100rb</button>
+            <button type="button" class="chip-btn" data-dlim="150000">150rb</button>
+            <button type="button" class="chip-btn" data-dlim="200000">200rb</button>
+            <button type="button" class="chip-btn" data-dlim="0">Reset</button>
+          </div>
+          <p class="hint">Hanya berlaku untuk hari ini saja (tidak mengubah hari lain).</p>
+        </div>
+
+        <div class="field">
+          <label for="daily-limit-default">Limit Harian Standar / Tiap Hari (Rp)</label>
+          <input type="text" id="daily-limit-default" inputmode="numeric" autocomplete="off" data-money="true" placeholder="Contoh: 100.000 (0 = tanpa limit)" />
+          <p class="hint">Otomatis dipakai setiap hari jika tidak ada limit khusus hari itu.</p>
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn primary flex-1">Simpan Limit Harian</button>
         </div>
       </form>
     </div>

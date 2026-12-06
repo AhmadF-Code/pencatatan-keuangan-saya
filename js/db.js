@@ -7,6 +7,8 @@ export const DEFAULT_SETTINGS = {
   budgetMode: 'auto', // 'auto' | 'manual'
   manualJajanBudget: 0,
   savingsTarget: 0,
+  dailyLimitDefault: 0,
+  dailyLimitOverrides: {},
   cycleStartDay: 1,
   carryOverEnabled: true,
   categoryBudgets: {},

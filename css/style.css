@@ -70,6 +70,8 @@ button,
 input,
 select {
   touch-action: manipulation;
+  min-width: 0;
+  max-width: 100%;
 }
 
 body.modal-open {
@@ -264,12 +266,15 @@ button,
   padding: 16px;
   margin-bottom: 12px;
   box-shadow: var(--shadow);
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -299,6 +304,7 @@ button,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 6px;
 }
@@ -557,7 +563,7 @@ button,
 
 .date-range-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin-top: 8px;
 }
@@ -566,6 +572,7 @@ button,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .date-range-field label {
@@ -576,12 +583,45 @@ button,
 
 .date-range-field input[type="date"] {
   width: 100%;
-  padding: 9px 10px;
+  min-width: 0;
+  padding: 9px 8px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
   font-size: 14px;
+}
+
+.sim-add-grid {
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.sim-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+}
+
+.sim-add-grid input,
+.sim-add-grid select,
+.sim-add-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.sim-add-row .btn {
+  white-space: nowrap;
+  padding: 11px 14px;
 }
 
 .withdraw-log {
@@ -732,7 +772,7 @@ button,
 
 .date-range-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin-top: 8px;
 }
@@ -741,6 +781,7 @@ button,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .date-range-field label {
@@ -751,12 +792,45 @@ button,
 
 .date-range-field input[type="date"] {
   width: 100%;
-  padding: 9px 10px;
+  min-width: 0;
+  padding: 9px 8px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
   font-size: 14px;
+}
+
+.sim-add-grid {
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.sim-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+}
+
+.sim-add-grid input,
+.sim-add-grid select,
+.sim-add-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.sim-add-row .btn {
+  white-space: nowrap;
+  padding: 11px 14px;
 }
 
 .withdraw-log {

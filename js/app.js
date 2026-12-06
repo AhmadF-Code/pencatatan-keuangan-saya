@@ -315,6 +315,20 @@ function renderDashboard(s) {
     categories: state.categories
   });
 
+  // Daily spending limit (today override takes precedence over dailyLimitDefault)
+  const hasTodayOverride =
+    state.settings.dailyLimitOverrides &&
+    state.settings.dailyLimitOverrides[todayISO] !== undefined &&
+    Number(state.settings.dailyLimitOverrides[todayISO]) > 0;
+  const todayLimit = hasTodayOverride
+    ? Number(state.settings.dailyLimitOverrides[todayISO])
+    : Number(state.settings.dailyLimitDefault) || 0;
+  const todaySpent = todaySummary.totalExpense;
+  const todayRem = todayLimit - todaySpent;
+  const todayPct = todayLimit > 0 ? Math.round((todaySpent / todayLimit) * 100) : 0;
+  const todayStatus =
+    todayLimit <= 0 ? 'none' : todaySpent > todayLimit ? 'over' : todayPct >= 80 ? 'warning' : 'ok';
+
   const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
   const recentTx = s.transactions.slice(0, 5);
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
@@ -373,10 +387,46 @@ function renderDashboard(s) {
         </span>
       </div>
       <div class="stat-box">
-        <span class="stat-label">Pengeluaran Hari Ini</span>
-        <span class="stat-val">${formatIDR(todaySummary.totalExpense)}</span>
-        <button class="btn sm" id="btn-goto-today-report" style="margin-top:6px;width:100%;padding:5px 8px;font-size:11px;">Cek Range</button>
+        <span class="stat-label">Sisa Kas ${s.range.shortLabel}</span>
+        <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
       </div>
+    </div>
+
+    <!-- Limit Pengeluaran Hari Ini -->
+    <div class="card">
+      <div class="card-header" style="margin-bottom:8px;">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('clock', 15)} Pengeluaran Hari Ini</h2>
+          <p class="hint">${formatDateID(todayISO)}${todayLimit > 0 ? (hasTodayOverride ? ' • Limit khusus hari ini' : ' • Limit harian standar') : ''}</p>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm primary" id="btn-set-daily-limit">${todayLimit > 0 ? 'Ubah Limit' : '+ Set Limit'}</button>
+          <button class="btn sm" id="btn-goto-today-report">Detail</button>
+        </div>
+      </div>
+      <div class="breakdown-top" style="margin-bottom:6px;">
+        <span style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;">${formatIDR(todaySpent)}</span>
+        ${
+          todayStatus === 'over'
+            ? `<span class="badge danger">Over +${formatShortIDR(Math.abs(todayRem))}</span>`
+            : todayStatus === 'warning'
+              ? `<span class="badge warning">Sisa ${formatShortIDR(todayRem)} (${todayPct}%)</span>`
+              : todayStatus === 'ok'
+                ? `<span class="badge income">Sisa ${formatIDR(todayRem)}</span>`
+                : `<span class="hint">Belum ada limit harian</span>`
+        }
+      </div>
+      ${
+        todayLimit > 0
+          ? `<div class="breakdown-bar-track" style="margin-bottom:6px;">
+               <div class="breakdown-bar-fill" style="width:${Math.min(100, todayPct)}%;background:${todayStatus === 'over' ? 'var(--danger)' : todayStatus === 'warning' ? 'var(--warning)' : 'var(--primary)'}"></div>
+             </div>
+             <div class="goal-amounts">
+               <span>${todayRem >= 0 ? `Boleh keluar lagi: <strong>${formatIDR(todayRem)}</strong>` : `Melewati limit harian: <strong style="color:var(--danger);">${formatIDR(Math.abs(todayRem))}</strong>`}</span>
+               <span>Limit ${formatIDR(todayLimit)}</span>
+             </div>`
+          : ''
+      }
     </div>
 
     <!-- Limit Budget per Kategori -->
@@ -624,6 +674,7 @@ function renderDashboard(s) {
   $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-hero-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
+  $('#btn-set-daily-limit')?.addEventListener('click', openDailyLimitModal);
   $('#btn-open-budgets')?.addEventListener('click', openBudgetsModal);
   el.querySelectorAll('.plan-item').forEach((node) => {
     node.addEventListener('click', () => {
@@ -1538,16 +1589,16 @@ function renderSimSandboxSection(container, s) {
           : ''
       }
 
-      <form id="form-sim-add" style="display:flex;flex-direction:column;gap:8px;">
-        <div style="display:grid;grid-template-columns:108px 1fr;gap:8px;">
-          <select id="sim-add-type" style="padding:11px 8px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:15px;">
+      <form id="form-sim-add" style="display:flex;flex-direction:column;gap:8px;width:100%;">
+        <div class="sim-add-grid">
+          <select id="sim-add-type">
             <option value="expense">- Keluar</option>
             <option value="income">+ Masuk</option>
           </select>
-          <input type="text" id="sim-add-name" maxlength="50" placeholder="Misal: Beli sepatu, Liburan..." style="padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:16px;" required />
+          <input type="text" id="sim-add-name" maxlength="50" placeholder="Misal: Beli sepatu, Liburan..." required />
         </div>
-        <div style="display:flex;gap:8px;">
-          <input type="text" id="sim-add-amount" inputmode="numeric" autocomplete="off" placeholder="Nominal (contoh: 500.000)" style="flex:1;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:16px;" required />
+        <div class="sim-add-row">
+          <input type="text" id="sim-add-amount" inputmode="numeric" autocomplete="off" placeholder="Nominal (cth: 500.000)" required />
           <button type="submit" class="btn primary">+ Tambah</button>
         </div>
       </form>
@@ -2694,6 +2745,23 @@ function openPlanModal(plan = null) {
 }
 
 // ==========================================
+// MODAL: LIMIT PENGELUARAN HARIAN
+// ==========================================
+function openDailyLimitModal() {
+  const todayISO = toISODate(new Date());
+  const overrides = state.settings.dailyLimitOverrides || {};
+  const todayVal = Number(overrides[todayISO]) || 0;
+  const defVal = Number(state.settings.dailyLimitDefault) || 0;
+
+  $('#daily-limit-today-label').textContent = `Limit Khusus Hari Ini (${formatDateID(todayISO)})`;
+  $('#daily-limit-today').value = todayVal > 0 ? formatMoneyInput(todayVal) : '';
+  $('#daily-limit-default').value = defVal > 0 ? formatMoneyInput(defVal) : '';
+
+  openModalEl('modal-daily-limit');
+  setTimeout(() => $('#daily-limit-today').focus(), 50);
+}
+
+// ==========================================
 // MODAL: LIMIT BUDGET PER KATEGORI
 // ==========================================
 function openBudgetsModal() {
@@ -3491,6 +3559,33 @@ async function boot() {
     await loadAllData();
     closeModal('modal-plan');
     showToast('Plan dihapus');
+    renderAll();
+  });
+
+  // Daily Limit modal events
+  $$('#daily-limit-quicks [data-dlim]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.dataset.dlim) || 0;
+      $('#daily-limit-today').value = val > 0 ? formatMoneyInput(val) : '';
+    });
+  });
+
+  $('#form-daily-limit').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const todayISO = toISODate(new Date());
+    const todayVal = parseMoneyInput($('#daily-limit-today').value);
+    const defVal = parseMoneyInput($('#daily-limit-default').value);
+
+    const nextOverrides = { ...(state.settings.dailyLimitOverrides || {}) };
+    if (todayVal > 0) nextOverrides[todayISO] = todayVal;
+    else delete nextOverrides[todayISO];
+
+    state.settings = await saveSettings({
+      dailyLimitDefault: defVal,
+      dailyLimitOverrides: nextOverrides
+    });
+    closeModal('modal-daily-limit');
+    showToast('Limit pengeluaran harian disimpan');
     renderAll();
   });
 
