@@ -19,9 +19,13 @@ export const DEFAULT_CATEGORIES = [
 
   // Wajib (Needs)
   { id: 'cat_istri', name: 'Bulanan Istri', icon: 'heart', group: 'wajib', color: '#2563eb' },
+  { id: 'cat_ortu', name: 'Kasih Orang Tua', icon: 'users', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_sedekah', name: 'Sedekah', icon: 'handHeart', group: 'wajib', color: '#0d9488' },
   { id: 'cat_makan', name: 'Makan Pokok', icon: 'utensils', group: 'wajib', color: '#2563eb' },
   { id: 'cat_kos', name: 'Kos / Cicilan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
   { id: 'cat_tagihan', name: 'Listrik / Air / WiFi', icon: 'zap', group: 'wajib', color: '#0284c7' },
+  { id: 'cat_bensin', name: 'Bensin', icon: 'fuel', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_pulsa', name: 'Pulsa / Kuota', icon: 'smartphone', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_transport', name: 'Transportasi', icon: 'car', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_bulanan', name: 'Belanja Bulanan', icon: 'shoppingCart', group: 'wajib', color: '#0ea5e9' },
   { id: 'cat_kesehatan', name: 'Kesehatan', icon: 'heartPulse', group: 'wajib', color: '#6366f1' },
@@ -108,23 +112,48 @@ export async function initDB() {
     await txDone(tx);
   }
 
-  // Seed settings if missing
+  // Seed settings & migrate new default categories for existing users
   let settings = await getOne('settings', 'app');
   if (!settings) {
-    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true };
+    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true, seededCatExtra1: true };
     await putOne('settings', settings);
-  } else if (!settings.seededCatIstri) {
-    const hasIstri = existingCats.some((c) => c.id === 'cat_istri');
-    if (!hasIstri) {
-      await putOne('categories', {
-        id: 'cat_istri',
-        name: 'Bulanan Istri',
-        icon: 'heart',
-        group: 'wajib',
-        color: '#2563eb'
-      });
+  } else {
+    let settingsChanged = false;
+    const catIds = new Set(existingCats.map((c) => c.id));
+
+    if (!settings.seededCatIstri) {
+      if (!catIds.has('cat_istri')) {
+        await putOne('categories', {
+          id: 'cat_istri',
+          name: 'Bulanan Istri',
+          icon: 'heart',
+          group: 'wajib',
+          color: '#2563eb'
+        });
+      }
+      settings.seededCatIstri = true;
+      settingsChanged = true;
     }
-    await putOne('settings', { ...settings, seededCatIstri: true });
+
+    if (!settings.seededCatExtra1) {
+      const extraDefaults = [
+        { id: 'cat_ortu', name: 'Kasih Orang Tua', icon: 'users', group: 'wajib', color: '#1d4ed8' },
+        { id: 'cat_sedekah', name: 'Sedekah', icon: 'handHeart', group: 'wajib', color: '#0d9488' },
+        { id: 'cat_bensin', name: 'Bensin', icon: 'fuel', group: 'wajib', color: '#0ea5e9' },
+        { id: 'cat_pulsa', name: 'Pulsa / Kuota', icon: 'smartphone', group: 'wajib', color: '#3b82f6' }
+      ];
+      for (const item of extraDefaults) {
+        if (!catIds.has(item.id)) {
+          await putOne('categories', item);
+        }
+      }
+      settings.seededCatExtra1 = true;
+      settingsChanged = true;
+    }
+
+    if (settingsChanged) {
+      await putOne('settings', settings);
+    }
   }
 }
 
