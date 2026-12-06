@@ -551,6 +551,7 @@ button,
 }
 
 .tx-amount.income { color: var(--income); }
+.tx-amount.tabungan { color: var(--tabungan); }
 .tx-amount.expense { color: var(--text); }
 
 /* Breakdown Bars */
@@ -898,6 +899,10 @@ button,
   gap: 4px;
 }
 
+.segmented.three-col {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .seg-btn {
   border: none;
   background: transparent;
@@ -918,6 +923,10 @@ button,
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
+}
+
+.nature-pills.two-col {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .pill {

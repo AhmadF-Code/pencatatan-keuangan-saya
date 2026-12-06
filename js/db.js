@@ -5,7 +5,7 @@ const DB_VERSION = 2;
 export const DEFAULT_SETTINGS = {
   key: 'app',
   budgetMode: 'auto', // 'auto' | 'manual'
-  manualJajanBudget: 1500000,
+  manualJajanBudget: 0,
   savingsTarget: 0,
   cycleStartDay: 1,
   theme: 'light'

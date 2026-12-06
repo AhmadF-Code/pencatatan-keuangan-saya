@@ -120,23 +120,30 @@ export function calculatePeriodSummary({
   let totalWajib = 0;
   let totalJajan = 0;
   let totalTabungan = 0;
+  let totalTabunganTarget = 0;
+  let totalTabunganUmum = 0;
 
   const categoryTotals = new Map();
 
   for (const tx of periodTx) {
     const amt = Number(tx.amount) || 0;
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+
     if (tx.type === 'income') {
       totalIncome += amt;
+    } else if (isSaving) {
+      totalTabungan += amt;
+      if (tx.goalId) totalTabunganTarget += amt;
+      else totalTabunganUmum += amt;
     } else {
       const nature = tx.nature || catMap.get(tx.categoryId)?.group || 'jajan';
       if (nature === 'wajib') totalWajib += amt;
-      else if (nature === 'tabungan') totalTabungan += amt;
       else totalJajan += amt;
 
       const cat = catMap.get(tx.categoryId) || {
         id: tx.categoryId || 'other',
         name: 'Lainnya',
-        icon: '📌',
+        icon: 'tag',
         group: nature,
         color: '#64748b'
       };
@@ -175,8 +182,11 @@ export function calculatePeriodSummary({
     .filter((b) => b.isPaid)
     .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
 
-  const totalExpense = totalWajib + totalJajan; // actual consumption spending
-  const totalOutflow = totalWajib + totalJajan + totalTabungan;
+  const totalExpense = totalWajib + totalJajan; // pure spending (excludes Tabungan)
+  const totalOutflow = totalExpense + totalTabungan;
+  const netBeforeSaving = totalIncome - totalExpense; // if negative, spending exceeds income (deficit)
+  const deficitAmount = netBeforeSaving < 0 ? Math.abs(netBeforeSaving) : 0;
+  const effectiveTabungan = totalTabungan - deficitAmount; // deficit reduces savings
   const cashflow = totalIncome - totalOutflow;
 
   // Sisa Boleh Jajan calculation (Switchable Auto vs Manual)
@@ -184,8 +194,9 @@ export function calculatePeriodSummary({
   const savingsTarget = Number(settings.savingsTarget) || 0;
   const manualAllowance = Number(settings.manualJajanBudget) || 0;
 
-  // In Auto mode: Income - Wajib paid - Unpaid routine bills - Target savings
-  const autoAllowanceRaw = totalIncome - totalWajib - unpaidBillsTotal - savingsTarget;
+  // In Auto mode: Income - Wajib paid - Unpaid routine bills - max(Tabungan recorded, Target Tabungan)
+  const reservedSavings = Math.max(totalTabungan, savingsTarget);
+  const autoAllowanceRaw = totalIncome - totalWajib - unpaidBillsTotal - reservedSavings;
   const jajanAllowance = budgetMode === 'manual' ? manualAllowance : autoAllowanceRaw;
   const sisaJajan = jajanAllowance - totalJajan;
 
@@ -215,6 +226,8 @@ export function calculatePeriodSummary({
   let jajanStatus = 'safe';
   if (budgetMode === 'auto' && totalIncome === 0) {
     jajanStatus = 'no-income';
+  } else if (budgetMode === 'manual' && manualAllowance === 0) {
+    jajanStatus = 'no-manual-budget';
   } else if (sisaJajan < 0) {
     jajanStatus = 'over';
   } else if (jajanAllowance > 0 && sisaJajan / jajanAllowance < 0.25) {
@@ -264,8 +277,14 @@ export function calculatePeriodSummary({
     totalWajib,
     totalJajan,
     totalTabungan,
+    totalTabunganTarget,
+    totalTabunganUmum,
     totalExpense,
     totalOutflow,
+    netBeforeSaving,
+    deficitAmount,
+    effectiveTabungan,
+    reservedSavings,
     cashflow,
     budgetMode,
     savingsTarget,
@@ -303,14 +322,15 @@ export function buildCSV(transactions, categories) {
   const header = ['Tanggal', 'Tipe', 'Sifat', 'Kategori', 'Nominal', 'Catatan'];
   const rows = transactions.map((tx) => {
     const cat = catMap.get(tx.categoryId);
-    const tipe = tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+    const tipe = tx.type === 'income' ? 'Pemasukan' : isSaving ? 'Tabungan' : 'Pengeluaran';
     const sifat =
       tx.type === 'income'
         ? 'Pemasukan'
-        : tx.nature === 'wajib'
-          ? 'Wajib'
-          : tx.nature === 'tabungan'
-            ? 'Tabungan'
+        : isSaving
+          ? 'Tabungan'
+          : tx.nature === 'wajib'
+            ? 'Wajib'
             : 'Jajan';
     const note = (tx.note || '').replace(/"/g, '""');
     return [tx.date, tipe, sifat, `"${cat ? cat.name : 'Lainnya'}"`, tx.amount, `"${note}"`].join(',');

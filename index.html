@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>DompetKu — Monitoring Keuangan</title>
-  <link rel="stylesheet" href="./css/style.css?v=10" />
+  <link rel="stylesheet" href="./css/style.css?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -98,9 +98,10 @@
       <form id="form-tx" class="modal-body">
         <input type="hidden" id="tx-id" />
 
-        <!-- Type Switch -->
-        <div class="segmented" id="tx-type-switch">
+        <!-- Type Switch (3 tabs: Pengeluaran, Tabungan, Pemasukan) -->
+        <div class="segmented three-col" id="tx-type-switch">
           <button type="button" class="seg-btn active" data-type="expense">Pengeluaran</button>
+          <button type="button" class="seg-btn" data-type="saving">Tabungan</button>
           <button type="button" class="seg-btn" data-type="income">Pemasukan</button>
         </div>
 
@@ -116,13 +117,12 @@
           </div>
         </div>
 
-        <!-- Nature (only for expense) -->
+        <!-- Nature (only for expense: Wajib vs Jajan — Tabungan is separated) -->
         <div class="field" id="tx-nature-wrap">
           <label>Sifat Pengeluaran</label>
-          <div class="nature-pills" id="tx-nature-pills">
+          <div class="nature-pills two-col" id="tx-nature-pills">
             <button type="button" class="pill wajib" data-nature="wajib"><span class="dot" style="background:var(--wajib)"></span> Wajib</button>
             <button type="button" class="pill jajan active" data-nature="jajan"><span class="dot" style="background:var(--jajan)"></span> Jajan</button>
-            <button type="button" class="pill tabungan" data-nature="tabungan"><span class="dot" style="background:var(--tabungan)"></span> Tabungan</button>
           </div>
         </div>
 
@@ -130,6 +130,13 @@
         <div class="field">
           <label for="tx-category">Kategori</label>
           <select id="tx-category" required></select>
+        </div>
+
+        <!-- Goal / Target Link (shown for Tabungan or Pengeluaran when user has targets) -->
+        <div class="field hidden" id="tx-goal-wrap">
+          <label for="tx-goal" id="tx-goal-label">Target Tabungan</label>
+          <select id="tx-goal"></select>
+          <p class="hint" id="tx-goal-hint"></p>
         </div>
 
         <!-- Date -->

@@ -185,15 +185,18 @@ function renderDashboard(s) {
 
   if (s.jajanStatus === 'no-income') {
     heroHeadline = 'Rp 0';
-    heroSub = `<span>Catat pemasukan dulu agar jatah otomatis terhitung, atau klik tombol mode untuk pakai Budget Manual.</span>`;
+    heroSub = `<span>Catat pemasukan dulu agar jatah otomatis terhitung, atau klik mode untuk pakai Budget Manual.</span>`;
+  } else if (s.jajanStatus === 'no-manual-budget') {
+    heroHeadline = 'Belum diatur';
+    heroSub = `<span>Budget jajan manual masih Rp 0. <button type="button" id="btn-set-manual-now" class="mode-switch-pill" style="margin-left:4px;">Atur Budget</button></span>`;
   } else if (s.sisaJajan < 0) {
     heroSub = `<span class="inline-icon-text">${icon('alertTriangle', 14)} Overbudget jajan ${formatIDR(Math.abs(s.sisaJajan))} dari jatah ${formatIDR(s.jajanAllowance)}</span>`;
   } else {
     const dailyInfo =
       s.daysLeft > 0
-        ? `<span>Aman <strong>${formatIDR(s.dailySafeJajan)} / hari</strong> (${s.daysLeft} hari lagi)</span>`
-        : `<span>Periode selesai • Hemat ${formatIDR(s.sisaJajan)}</span>`;
-    heroSub = `<span>Terpakai ${formatIDR(s.totalJajan)} dari ${formatIDR(s.jajanAllowance)}</span>${dailyInfo}`;
+        ? `<span>Rata-rata: <strong>${formatIDR(s.dailySafeJajan)} / hari</strong> (${s.daysLeft} hari lagi)</span>`
+        : `<span>Periode selesai • Sisa ${formatIDR(s.sisaJajan)}</span>`;
+    heroSub = `<span>Jajan terpakai ${formatIDR(s.totalJajan)} dari ${formatIDR(s.jajanAllowance)}</span>${dailyInfo}`;
   }
 
   const formulaHtml =
@@ -201,12 +204,12 @@ function renderDashboard(s) {
       ? `<div class="hero-formula">
            <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
            <span>Wajib: -${formatShortIDR(s.totalWajib)}</span>
-           ${s.unpaidBillsTotal > 0 ? `<span>Tagihan blm bayar: -${formatShortIDR(s.unpaidBillsTotal)}</span>` : ''}
-           ${s.savingsTarget > 0 ? `<span>Target nabung: -${formatShortIDR(s.savingsTarget)}</span>` : ''}
+           ${s.unpaidBillsTotal > 0 ? `<span>Template wajib blm bayar: -${formatShortIDR(s.unpaidBillsTotal)}</span>` : ''}
+           ${s.reservedSavings > 0 ? `<span>Tabungan: -${formatShortIDR(s.reservedSavings)}</span>` : ''}
          </div>`
       : `<div class="hero-formula">
-           <span>Budget manual: ${formatIDR(s.manualAllowance)} / bulan</span>
-           <span>(Ubah nominal di Pengaturan)</span>
+           <span>Budget manual: ${s.manualAllowance > 0 ? formatIDR(s.manualAllowance) + ' / bulan' : 'Belum diatur'}</span>
+           <span>(Ubah di Pengaturan)</span>
          </div>`;
 
   const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
@@ -234,19 +237,30 @@ function renderDashboard(s) {
       ${formulaHtml}
     </div>
 
-    <!-- 3 Key Numbers -->
-    <div class="summary-grid">
+    <!-- 4 Key Numbers (Pengeluaran dipisah dari Tabungan) -->
+    <div class="summary-grid two-col">
       <div class="stat-box">
         <span class="stat-label">Pemasukan</span>
-        <span class="stat-val income">${formatShortIDR(s.totalIncome)}</span>
+        <span class="stat-val income">${formatIDR(s.totalIncome)}</span>
       </div>
       <div class="stat-box">
-        <span class="stat-label">Wajib</span>
-        <span class="stat-val wajib">${formatShortIDR(s.totalWajib)}</span>
+        <span class="stat-label">Pengeluaran (Wajib + Jajan)</span>
+        <span class="stat-val ${s.deficitAmount > 0 ? 'danger' : ''}">${formatIDR(s.totalExpense)}</span>
       </div>
       <div class="stat-box">
-        <span class="stat-label">Jajan</span>
-        <span class="stat-val jajan">${formatShortIDR(s.totalJajan)}</span>
+        <span class="stat-label">Tabungan Bulan Ini</span>
+        <span class="stat-val ${s.effectiveTabungan < 0 ? 'danger' : 'tabungan'}">${formatIDR(s.effectiveTabungan)}</span>
+        ${
+          s.deficitAmount > 0
+            ? `<span class="hint" style="color:var(--danger);">Defisit -${formatShortIDR(s.deficitAmount)} kurangi tabungan</span>`
+            : s.totalTabunganTarget > 0
+              ? `<span class="hint">Ke Target: ${formatShortIDR(s.totalTabunganTarget)}</span>`
+              : ''
+        }
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Sisa Kas</span>
+        <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
       </div>
     </div>
 
@@ -367,9 +381,11 @@ function renderDashboard(s) {
   $('#btn-quick-mode')?.addEventListener('click', async () => {
     const nextMode = state.settings.budgetMode === 'auto' ? 'manual' : 'auto';
     state.settings = await saveSettings({ budgetMode: nextMode });
-    showToast(nextMode === 'auto' ? 'Mode Jatah Jajan: Otomatis (Safe-to-Spend)' : 'Mode Jatah Jajan: Manual');
+    showToast(nextMode === 'auto' ? 'Mode Jatah Jajan: Otomatis' : 'Mode Jatah Jajan: Manual');
     renderAll();
   });
+
+  $('#btn-set-manual-now')?.addEventListener('click', openSettingsModal);
 
   $('#btn-goto-bills')?.addEventListener('click', () => {
     state.planTab = 'bills';
@@ -386,16 +402,18 @@ function renderDashboard(s) {
 
 function renderTxItem(tx, catMap) {
   const cat = catMap.get(tx.categoryId) || { name: 'Lainnya', icon: 'tag' };
-  const badgeType = tx.type === 'income' ? 'income' : tx.nature || 'jajan';
+  const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+  const badgeType = tx.type === 'income' ? 'income' : isSaving ? 'tabungan' : tx.nature || 'jajan';
   const badgeText =
     tx.type === 'income'
       ? 'Masuk'
-      : tx.nature === 'wajib'
-        ? 'Wajib'
-        : tx.nature === 'tabungan'
-          ? 'Tabungan'
+      : isSaving
+        ? 'Tabungan'
+        : tx.nature === 'wajib'
+          ? 'Wajib'
           : 'Jajan';
-  const sign = tx.type === 'income' ? '+' : '-';
+  const sign = tx.type === 'income' ? '+' : isSaving ? '' : '-';
+  const goal = tx.goalId ? state.goals.find((g) => g.id === tx.goalId) : null;
 
   return `
     <div class="tx-item" data-tx-id="${tx.id}">
@@ -405,12 +423,13 @@ function renderTxItem(tx, catMap) {
           <div class="tx-name">${esc(tx.note || cat.name)}</div>
           <div class="tx-meta">
             <span class="badge ${badgeType}">${badgeText}</span>
+            ${goal ? `<span class="badge tabungan">${esc(goal.name)}</span>` : ''}
             <span>${esc(cat.name)}</span>
             <span>• ${formatDateID(tx.date)}</span>
           </div>
         </div>
       </div>
-      <div class="tx-amount ${tx.type}">${sign}${formatIDR(tx.amount)}</div>
+      <div class="tx-amount ${tx.type === 'income' ? 'income' : isSaving ? 'tabungan' : 'expense'}">${sign}${formatIDR(tx.amount)}</div>
     </div>
   `;
 }
@@ -432,10 +451,11 @@ function renderTransactions(s) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
   const filtered = s.transactions.filter((tx) => {
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
     if (state.txFilter === 'income' && tx.type !== 'income') return false;
     if (state.txFilter === 'wajib' && !(tx.type === 'expense' && tx.nature === 'wajib')) return false;
-    if (state.txFilter === 'jajan' && !(tx.type === 'expense' && tx.nature === 'jajan')) return false;
-    if (state.txFilter === 'tabungan' && !(tx.type === 'expense' && tx.nature === 'tabungan')) return false;
+    if (state.txFilter === 'jajan' && !(tx.type === 'expense' && !isSaving && tx.nature !== 'wajib')) return false;
+    if (state.txFilter === 'tabungan' && !isSaving) return false;
 
     if (state.txSearch.trim()) {
       const q = state.txSearch.toLowerCase();
@@ -513,11 +533,10 @@ function renderReport(s) {
   const donutSvg = renderDonutChart(
     [
       { label: 'Wajib', value: s.totalWajib, color: 'var(--wajib)' },
-      { label: 'Jajan', value: s.totalJajan, color: 'var(--jajan)' },
-      { label: 'Tabungan', value: s.totalTabungan, color: 'var(--tabungan)' }
+      { label: 'Jajan', value: s.totalJajan, color: 'var(--jajan)' }
     ],
-    'Total Keluar',
-    formatShortIDR(s.totalOutflow)
+    'Pengeluaran',
+    formatShortIDR(s.totalExpense)
   );
 
   const barSvg = renderDailyBarChart(s.dailyTrend);
@@ -572,10 +591,10 @@ function renderReport(s) {
       </div>
     </div>
 
-    <!-- Donut Chart Wajib vs Jajan vs Tabungan -->
+    <!-- Donut Chart Pengeluaran (Terpisah dari Tabungan) -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Komposisi Pengeluaran</h2>
+        <h2 class="card-title">Komposisi Pengeluaran (Wajib vs Jajan)</h2>
         ${jajanHealth}
       </div>
       <div class="donut-wrap">
@@ -589,10 +608,35 @@ function renderReport(s) {
             <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan</span>
             <strong>${formatIDR(s.totalJajan)}</strong>
           </div>
-          <div class="donut-legend-row">
-            <span class="legend-item"><span class="dot" style="background:var(--tabungan)"></span>Tabungan</span>
-            <strong>${formatIDR(s.totalTabungan)}</strong>
-          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ringkasan Tabungan & Target (Terpisah dari Pengeluaran) -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title inline-icon-text">${icon('piggyBank', 16)} Ringkasan Tabungan & Target</h2>
+      </div>
+      <div class="donut-legend" style="width:100%;">
+        <div class="donut-legend-row">
+          <span class="legend-item"><span class="dot" style="background:var(--tabungan)"></span>Disetor ke Tabungan Umum</span>
+          <strong>${formatIDR(s.totalTabunganUmum)}</strong>
+        </div>
+        <div class="donut-legend-row">
+          <span class="legend-item"><span class="dot" style="background:var(--primary)"></span>Dialokasikan ke Target Tabungan</span>
+          <strong>${formatIDR(s.totalTabunganTarget)}</strong>
+        </div>
+        ${
+          s.deficitAmount > 0
+            ? `<div class="donut-legend-row" style="color:var(--danger);">
+                 <span>Defisit Pengeluaran (mengurangi tabungan)</span>
+                 <strong>-${formatIDR(s.deficitAmount)}</strong>
+               </div>`
+            : ''
+        }
+        <div class="donut-legend-row" style="padding-top:8px;border-top:1px solid var(--border);">
+          <strong>Tabungan Bersih Bulan Ini</strong>
+          <strong style="color:${s.effectiveTabungan < 0 ? 'var(--danger)' : 'var(--tabungan)'};">${formatIDR(s.effectiveTabungan)}</strong>
         </div>
       </div>
     </div>
@@ -1076,23 +1120,26 @@ let currentTxNature = 'jajan';
 
 function populateTxCategories(type, nature, selectedId = null) {
   const sel = $('#tx-category');
-  const cats =
-    type === 'income'
-      ? state.categories.filter((c) => c.group === 'income')
-      : state.categories.filter((c) => c.group === nature);
+  let cats = [];
+  let others = [];
 
-  // Also allow selecting other expense categories if user wants
-  const others =
-    type === 'expense'
-      ? state.categories.filter((c) => c.group !== 'income' && c.group !== nature)
-      : [];
+  if (type === 'income') {
+    cats = state.categories.filter((c) => c.group === 'income');
+  } else if (type === 'saving') {
+    cats = state.categories.filter((c) => c.group === 'tabungan');
+  } else {
+    cats = state.categories.filter((c) => c.group === nature);
+    others = state.categories.filter(
+      (c) => (c.group === 'wajib' || c.group === 'jajan') && c.group !== nature
+    );
+  }
 
   let html = cats
     .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
     .join('');
 
   if (others.length > 0) {
-    html += `<optgroup label="Kategori Lainnya">${others
+    html += `<optgroup label="Kategori Pengeluaran Lainnya">${others
       .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
       .join('')}</optgroup>`;
   }
@@ -1101,6 +1148,51 @@ function populateTxCategories(type, nature, selectedId = null) {
   if (selectedId && state.categories.some((c) => c.id === selectedId)) {
     sel.value = selectedId;
   }
+}
+
+function populateTxGoalSelect(type, selectedGoalId = '') {
+  const wrap = $('#tx-goal-wrap');
+  const sel = $('#tx-goal');
+  const label = $('#tx-goal-label');
+  const hint = $('#tx-goal-hint');
+
+  if (type === 'income' || (type === 'expense' && state.goals.length === 0)) {
+    wrap.classList.add('hidden');
+    sel.innerHTML = '<option value="">-</option>';
+    return;
+  }
+
+  wrap.classList.remove('hidden');
+  if (type === 'saving') {
+    label.textContent = 'Tujuan Target Tabungan';
+    hint.textContent =
+      state.goals.length > 0
+        ? 'Pilih target agar saldo target otomatis bertambah.'
+        : 'Belum ada target. Kamu bisa buat target di tab Rencana.';
+    sel.innerHTML =
+      `<option value="">Tabungan Umum (Tanpa Target)</option>` +
+      state.goals
+        .map(
+          (g) =>
+            `<option value="${g.id}">${esc(g.name)} (${formatShortIDR(g.savedAmount)} / ${formatShortIDR(g.targetAmount)})</option>`
+        )
+        .join('');
+  } else {
+    // expense with existing goals
+    label.textContent = 'Terkait Target Tabungan (opsional)';
+    hint.textContent =
+      'Jika pengeluaran ini memakai dana dari target tertentu, saldo target tersebut akan ikut berkurang.';
+    sel.innerHTML =
+      `<option value="">Tidak terkait target</option>` +
+      state.goals
+        .map(
+          (g) =>
+            `<option value="${g.id}">${esc(g.name)} (Saldo: ${formatShortIDR(g.savedAmount)})</option>`
+        )
+        .join('');
+  }
+
+  sel.value = selectedGoalId || '';
 }
 
 function updateTxTemplateVisibility() {
@@ -1113,8 +1205,9 @@ function updateTxTemplateVisibility() {
 function setTxType(type) {
   currentTxType = type;
   $$('#tx-type-switch .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
-  $('#tx-nature-wrap').classList.toggle('hidden', type === 'income');
+  $('#tx-nature-wrap').classList.toggle('hidden', type !== 'expense');
   populateTxCategories(type, currentTxNature);
+  populateTxGoalSelect(type, '');
   updateTxTemplateVisibility();
 }
 
@@ -1134,17 +1227,19 @@ function openTxModal(tx = null) {
   $('#tx-save-template').checked = false;
   $('#btn-delete-tx').classList.toggle('hidden', !tx);
 
-  currentTxType = tx ? tx.type : 'expense';
-  currentTxNature = tx && tx.nature ? tx.nature : 'jajan';
+  const isLegacySaving = tx && tx.type === 'expense' && tx.nature === 'tabungan';
+  currentTxType = tx ? (isLegacySaving ? 'saving' : tx.type) : 'expense';
+  currentTxNature = tx && tx.nature === 'wajib' ? 'wajib' : 'jajan';
 
   $$('#tx-type-switch .seg-btn').forEach((b) =>
     b.classList.toggle('active', b.dataset.type === currentTxType)
   );
-  $('#tx-nature-wrap').classList.toggle('hidden', currentTxType === 'income');
+  $('#tx-nature-wrap').classList.toggle('hidden', currentTxType !== 'expense');
   $$('#tx-nature-pills .pill').forEach((p) =>
     p.classList.toggle('active', p.dataset.nature === currentTxNature)
   );
   populateTxCategories(currentTxType, currentTxNature, tx?.categoryId);
+  populateTxGoalSelect(currentTxType, tx?.goalId || '');
   updateTxTemplateVisibility();
 
   openModalEl('modal-tx');
@@ -1574,6 +1669,14 @@ async function boot() {
     });
   });
 
+  async function adjustGoalBalance(goalId, delta) {
+    if (!goalId || !delta) return;
+    const g = state.goals.find((x) => x.id === goalId);
+    if (!g) return;
+    const nextSaved = Math.max(0, (Number(g.savedAmount) || 0) + delta);
+    await putOne('goals', { ...g, savedAmount: nextSaved });
+  }
+
   $('#form-tx').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = $('#tx-id').value || generateId('tx');
@@ -1584,6 +1687,7 @@ async function boot() {
     const categoryId = $('#tx-category').value;
     const dateVal = $('#tx-date').value;
     const noteVal = $('#tx-note').value.trim();
+    const goalId = currentTxType === 'income' ? '' : $('#tx-goal').value || '';
 
     let billId = existing?.billId;
     let billPeriod = existing?.billPeriod;
@@ -1609,14 +1713,35 @@ async function boot() {
       });
     }
 
+    // Reverse previous goal impact if editing
+    if (existing?.goalId) {
+      const wasSaving =
+        existing.type === 'saving' || (existing.type === 'expense' && existing.nature === 'tabungan');
+      const prevDelta = wasSaving ? -(Number(existing.amount) || 0) : Number(existing.amount) || 0;
+      await adjustGoalBalance(existing.goalId, prevDelta);
+      await loadAllData();
+    }
+
+    // Apply new goal impact
+    if (goalId) {
+      const nextDelta = currentTxType === 'saving' ? amount : -amount;
+      await adjustGoalBalance(goalId, nextDelta);
+    }
+
     await putOne('transactions', {
       id,
       type: currentTxType,
-      nature: currentTxType === 'income' ? 'income' : currentTxNature,
+      nature:
+        currentTxType === 'income'
+          ? 'income'
+          : currentTxType === 'saving'
+            ? 'tabungan'
+            : currentTxNature,
       categoryId,
       amount,
       date: dateVal,
       note: noteVal,
+      goalId: goalId || undefined,
       billId,
       billPeriod,
       createdAt: existing?.createdAt || Date.now()
@@ -1629,7 +1754,9 @@ async function boot() {
         ? 'Transaksi dicatat & disimpan ke Template Wajib bulanan'
         : existing
           ? 'Transaksi diperbarui'
-          : 'Transaksi dicatat'
+          : currentTxType === 'saving'
+            ? 'Tabungan dicatat'
+            : 'Transaksi dicatat'
     );
     renderAll();
   });
@@ -1639,6 +1766,14 @@ async function boot() {
     if (!id) return;
     const existing = state.transactions.find((t) => t.id === id);
     await deleteOne('transactions', id);
+
+    // Reverse goal balance impact if this transaction was linked to a goal
+    if (existing?.goalId) {
+      const wasSaving =
+        existing.type === 'saving' || (existing.type === 'expense' && existing.nature === 'tabungan');
+      const reverseDelta = wasSaving ? -(Number(existing.amount) || 0) : Number(existing.amount) || 0;
+      await adjustGoalBalance(existing.goalId, reverseDelta);
+    }
 
     // If linked to a recurring Wajib template, ask whether to also delete the template
     if (existing?.billId && state.bills.some((b) => b.id === existing.billId)) {
@@ -1778,12 +1913,13 @@ async function boot() {
         state.categories.find((c) => c.group === 'tabungan') || state.categories[0];
       await putOne('transactions', {
         id: generateId('tx'),
-        type: 'expense',
+        type: 'saving',
         nature: 'tabungan',
         categoryId: tabCat?.id || 'cat_tabungan',
         amount,
         date: toISODate(new Date()),
         note: `Nabung: ${goal.name}`,
+        goalId: goal.id,
         createdAt: Date.now()
       });
     }
