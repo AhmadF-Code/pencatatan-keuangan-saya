@@ -999,6 +999,69 @@ function renderReport(s) {
         </div>`
       : '';
 
+  // Historical Utang & Piutang Report (all records: active + lunas)
+  const allDebtsSorted = [...state.debts].sort(
+    (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0)
+  );
+  const utangAll = allDebtsSorted.filter((d) => d.kind === 'utang');
+  const piutangAll = allDebtsSorted.filter((d) => d.kind === 'piutang');
+  const totalEverUtang = utangAll.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0);
+  const totalPaidUtang = utangAll.reduce((sum, d) => sum + (Number(d.paidAmount) || 0), 0);
+  const totalEverPiutang = piutangAll.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0);
+  const totalPaidPiutang = piutangAll.reduce((sum, d) => sum + (Number(d.paidAmount) || 0), 0);
+  const debtReportHtml =
+    allDebtsSorted.length > 0
+      ? `
+    <!-- Laporan & Riwayat Utang / Piutang -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('creditCard', 16)} Laporan & Riwayat Utang / Piutang</h2>
+          <p class="hint">Rekap seluruh utang & piutang yang pernah dicatat (aktif maupun sudah lunas).</p>
+        </div>
+        <button class="btn sm" id="btn-report-goto-debts">Kelola</button>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:10px;">
+        <div class="stat-box">
+          <span class="stat-label">Total Pernah Utang (${utangAll.length})</span>
+          <span class="stat-val danger">${formatIDR(totalEverUtang)}</span>
+          <span class="hint">Dibayar: ${formatShortIDR(totalPaidUtang)} • Sisa: ${formatShortIDR(Math.max(0, totalEverUtang - totalPaidUtang))}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Total Pernah Piutang (${piutangAll.length})</span>
+          <span class="stat-val income">${formatIDR(totalEverPiutang)}</span>
+          <span class="hint">Diterima: ${formatShortIDR(totalPaidPiutang)} • Sisa: ${formatShortIDR(Math.max(0, totalEverPiutang - totalPaidPiutang))}</span>
+        </div>
+      </div>
+      <div class="drilldown-list" style="margin-top:0;padding-top:0;border-top:none;">
+        ${allDebtsSorted
+          .map((d) => {
+            const total = Number(d.totalAmount) || 0;
+            const paid = Number(d.paidAmount) || 0;
+            const rem = Math.max(0, total - paid);
+            const lunas = total > 0 && rem === 0;
+            const isUtang = d.kind === 'utang';
+            return `
+              <div class="drilldown-item" data-report-debt="${d.id}">
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <strong>${esc(d.person)}</strong>
+                    <span class="badge ${isUtang ? 'danger' : 'income'}">${isUtang ? 'Utang' : 'Piutang'}</span>
+                    <span class="badge ${lunas ? 'income' : 'warning'}">${lunas ? 'Lunas' : `Sisa ${formatShortIDR(rem)}`}</span>
+                  </div>
+                  <div class="hint">${formatDateID(d.date)}${d.note ? ` • ${esc(d.note)}` : ''}</div>
+                </div>
+                <div style="text-align:right;white-space:nowrap;">
+                  <strong>${formatIDR(total)}</strong>
+                  <div class="hint">${isUtang ? 'Bayar' : 'Terima'} ${formatShortIDR(paid)}</div>
+                </div>
+              </div>`;
+          })
+          .join('')}
+      </div>
+    </div>`
+      : '';
+
   el.innerHTML = `
     <!-- Filter Rentang Tanggal & Share -->
     <div class="card">
@@ -1159,6 +1222,8 @@ function renderReport(s) {
       </div>
       ${withdrawalsHtml}
     </div>
+
+    ${debtReportHtml}
 
     <!-- Daily Trend (Tap-to-Inspect) -->
     <div class="card">
@@ -1342,6 +1407,17 @@ function renderReport(s) {
       e.stopPropagation();
       const tx = state.transactions.find((t) => t.id === item.dataset.drillTx);
       if (tx) openTxModal(tx);
+    });
+  });
+
+  $('#btn-report-goto-debts')?.addEventListener('click', () => {
+    state.planTab = 'debts';
+    switchView('plan');
+  });
+  el.querySelectorAll('[data-report-debt]').forEach((item) => {
+    item.addEventListener('click', () => {
+      const d = state.debts.find((x) => x.id === item.dataset.reportDebt);
+      if (d) openDebtModal(d);
     });
   });
 
