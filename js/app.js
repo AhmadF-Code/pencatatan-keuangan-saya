@@ -48,9 +48,10 @@ const state = {
   txSearch: '',
   reportFilter: 'all', // all | wajib | jajan
   debtFilter: 'active', // active | utang | piutang | paid
-  reportPreset: 'month', // 'today' | '7days' | 'month' | 'custom'
+  reportPreset: 'month', // 'today' | '7days' | 'month' | 'year' | 'custom'
   reportStartDate: '',
   reportEndDate: '',
+  reportCategory: 'all', // 'all' | categoryId
   selectedChartDate: null,
   expandedReportCat: null,
   openSimGoalId: null,
@@ -1017,6 +1018,10 @@ function renderReport(s) {
     const d7 = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
     startISO = toISODate(d7);
     endISO = todayISO;
+  } else if (state.reportPreset === 'year') {
+    const yr = Number(state.periodKey.split('-')[0]) || today.getFullYear();
+    startISO = `${yr}-01-01`;
+    endISO = `${yr}-12-31`;
   } else if (state.reportPreset === 'custom') {
     startISO = state.reportStartDate || s.range.startISO;
     endISO = state.reportEndDate || todayISO;
@@ -1032,8 +1037,29 @@ function renderReport(s) {
         categories: state.categories
       });
 
-  const rangeTitle = isMonthMode ? s.range.label : r.label;
+  const yrLabel = Number(state.periodKey.split('-')[0]) || today.getFullYear();
+  const rangeTitle =
+    state.reportPreset === 'year'
+      ? `Tahun ${yrLabel}`
+      : isMonthMode
+        ? s.range.label
+        : r.label;
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  // Optional per-category filter ("Filter per Kebutuhan")
+  const selectedCatObj =
+    state.reportCategory && state.reportCategory !== 'all'
+      ? catMap.get(state.reportCategory) || null
+      : null;
+  const filteredCatTx = selectedCatObj
+    ? r.transactions.filter((tx) => tx.categoryId === selectedCatObj.id)
+    : [];
+  const filteredCatTotal = filteredCatTx.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const filteredCatAvg =
+    filteredCatTx.length > 0 ? Math.round(filteredCatTotal / filteredCatTx.length) : 0;
+
+  const wajibCatOpts = state.categories.filter((c) => c.group === 'wajib');
+  const jajanCatOpts = state.categories.filter((c) => c.group === 'jajan');
 
   let expDiff = null;
   let jajanDiff = null;
@@ -1191,6 +1217,7 @@ function renderReport(s) {
         <button class="filter-chip ${state.reportPreset === 'today' ? 'active' : ''}" data-rpreset="today">Hari Ini</button>
         <button class="filter-chip ${state.reportPreset === '7days' ? 'active' : ''}" data-rpreset="7days">7 Hari</button>
         <button class="filter-chip ${state.reportPreset === 'month' ? 'active' : ''}" data-rpreset="month">Bulan Ini</button>
+        <button class="filter-chip ${state.reportPreset === 'year' ? 'active' : ''}" data-rpreset="year">Tahun Ini</button>
         <button class="filter-chip ${state.reportPreset === 'custom' ? 'active' : ''}" data-rpreset="custom">Custom</button>
       </div>
       <div class="date-range-row">
@@ -1203,7 +1230,57 @@ function renderReport(s) {
           <input type="date" id="report-end" value="${endISO}" />
         </div>
       </div>
+      <div class="field" style="margin-top:10px;">
+        <label for="report-cat-select">Filter per Kebutuhan / Kategori</label>
+        <select id="report-cat-select">
+          <option value="all" ${!selectedCatObj ? 'selected' : ''}>Semua Kategori / Kebutuhan</option>
+          <optgroup label="Pengeluaran Wajib">
+            ${wajibCatOpts
+              .map(
+                (c) =>
+                  `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+              )
+              .join('')}
+          </optgroup>
+          <optgroup label="Pengeluaran Jajan">
+            ${jajanCatOpts
+              .map(
+                (c) =>
+                  `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+              )
+              .join('')}
+          </optgroup>
+        </select>
+      </div>
     </div>
+
+    ${
+      selectedCatObj
+        ? `
+      <!-- Highlight Hasil Filter per Kebutuhan -->
+      <div class="card hero-card">
+        <div class="hero-top">
+          <span class="hero-label inline-icon-text">${icon(selectedCatObj.icon, 14)} ${esc(selectedCatObj.name)} • ${rangeTitle}</span>
+          <button type="button" id="btn-clear-rcat" class="mode-switch-pill">Reset Filter</button>
+        </div>
+        <div class="hero-amount">${formatIDR(filteredCatTotal)}</div>
+        <div class="hero-sub">
+          <span>${filteredCatTx.length}× transaksi${filteredCatTx.length > 0 ? ` • Rata-rata ${formatIDR(filteredCatAvg)} / transaksi` : ''}</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Riwayat ${esc(selectedCatObj.name)} (${rangeTitle})</h2>
+          <strong>${formatIDR(filteredCatTotal)}</strong>
+        </div>
+        ${
+          filteredCatTx.length > 0
+            ? `<div class="tx-list">${filteredCatTx.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+            : `<div class="empty-inline">Belum ada pengeluaran "${esc(selectedCatObj.name)}" pada rentang ${rangeTitle}.</div>`
+        }
+      </div>`
+        : ''
+    }
 
     ${isMonthMode ? buildComparisonCardHTML(s) : ''}
 
@@ -1463,6 +1540,16 @@ function renderReport(s) {
     renderReport(s);
   });
 
+  $('#report-cat-select')?.addEventListener('change', (e) => {
+    state.reportCategory = e.target.value || 'all';
+    renderReport(s);
+  });
+
+  $('#btn-clear-rcat')?.addEventListener('click', () => {
+    state.reportCategory = 'all';
+    renderReport(s);
+  });
+
   el.querySelectorAll('[data-rfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.reportFilter = btn.dataset.rfilter;
@@ -1492,9 +1579,11 @@ function renderReport(s) {
   });
 
   $('#btn-export-csv')?.addEventListener('click', () => {
-    const csv = buildCSV(r.transactions, state.categories);
+    const txToExport = selectedCatObj ? filteredCatTx : r.transactions;
+    const csv = buildCSV(txToExport, state.categories);
+    const catSlug = selectedCatObj ? `-${selectedCatObj.name.replace(/[^a-zA-Z0-9]+/g, '_')}` : '';
     const suffix = isMonthMode ? state.periodKey : `${startISO}_sd_${endISO}`;
-    downloadFile(csv, `DompetKu-Report-${suffix}.csv`, 'text/csv;charset=utf-8;');
+    downloadFile(csv, `DompetKu-Report-${suffix}${catSlug}.csv`, 'text/csv;charset=utf-8;');
     showToast('Report CSV berhasil diunduh');
   });
 
