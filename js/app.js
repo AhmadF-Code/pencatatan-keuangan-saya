@@ -1637,7 +1637,19 @@ async function boot() {
   $('#btn-delete-tx').addEventListener('click', async () => {
     const id = $('#tx-id').value;
     if (!id) return;
+    const existing = state.transactions.find((t) => t.id === id);
     await deleteOne('transactions', id);
+
+    // If linked to a recurring Wajib template, ask whether to also delete the template
+    if (existing?.billId && state.bills.some((b) => b.id === existing.billId)) {
+      const alsoDeleteTemplate = confirm(
+        'Transaksi ini terhubung dengan Template Wajib bulanan.\nHapus juga dari Template Wajib agar tidak dihitung lagi sebagai tagihan belum dibayar?'
+      );
+      if (alsoDeleteTemplate) {
+        await deleteOne('bills', existing.billId);
+      }
+    }
+
     await loadAllData();
     closeModal('modal-tx');
     showToast('Transaksi dihapus');
@@ -1713,8 +1725,26 @@ async function boot() {
   $('#btn-delete-goal').addEventListener('click', async () => {
     const id = $('#goal-id').value;
     if (!id) return;
+
+    // Check if savingsTarget was synced to previous total active monthly plan
+    const prevTotalPlan = state.goals.reduce((sum, g) => {
+      const p = calculateGoalProjection(g);
+      return sum + (p.achieved ? 0 : p.monthly);
+    }, 0);
+    const wasSynced =
+      prevTotalPlan > 0 && prevTotalPlan === (Number(state.settings.savingsTarget) || 0);
+
     await deleteOne('goals', id);
     await loadAllData();
+
+    if (wasSynced) {
+      const nextTotalPlan = state.goals.reduce((sum, g) => {
+        const p = calculateGoalProjection(g);
+        return sum + (p.achieved ? 0 : p.monthly);
+      }, 0);
+      state.settings = await saveSettings({ savingsTarget: nextTotalPlan });
+    }
+
     closeModal('modal-goal');
     showToast('Target tabungan dihapus');
     renderAll();
