@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>DompetKu — Monitoring Keuangan</title>
-  <link rel="stylesheet" href="./css/style.css?v=19" />
+  <link rel="stylesheet" href="./css/style.css?v=21" />
 </head>
 <body>
   <div class="app-shell">
@@ -288,6 +288,72 @@
         <div id="deposit-preview" class="sim-preview"></div>
         <div class="modal-actions">
           <button type="submit" class="btn primary flex-1">Simpan Setoran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Tambah / Edit Plan Terjadwal -->
+  <div id="modal-plan" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-plan-title">
+    <div class="modal-sheet tall">
+      <div class="modal-header">
+        <h2 id="modal-plan-title">Buat Plan Terjadwal</h2>
+        <button class="close-btn" data-close="modal-plan" aria-label="Tutup">✕</button>
+      </div>
+      <form id="form-plan" class="modal-body">
+        <input type="hidden" id="plan-id" />
+
+        <div class="segmented" id="plan-type-switch">
+          <button type="button" class="seg-btn active" data-ptype="expense">Plan Pengeluaran</button>
+          <button type="button" class="seg-btn" data-ptype="income">Plan Pemasukan</button>
+        </div>
+
+        <div class="field">
+          <label for="plan-title">Nama Plan</label>
+          <input type="text" id="plan-title" maxlength="60" placeholder="Misal: Jalan Hari Minggu, Bonus Proyek" required />
+        </div>
+
+        <div class="field">
+          <label for="plan-amount">Nominal per Tanggal (Rp)</label>
+          <input type="text" id="plan-amount" inputmode="numeric" autocomplete="off" data-money="true" placeholder="Contoh: 150.000" required />
+        </div>
+
+        <div class="field" id="plan-nature-wrap">
+          <label>Sifat Pengeluaran</label>
+          <div class="nature-pills two-col" id="plan-nature-pills">
+            <button type="button" class="pill wajib" data-pnature="wajib"><span class="dot" style="background:var(--wajib)"></span> Wajib</button>
+            <button type="button" class="pill jajan active" data-pnature="jajan"><span class="dot" style="background:var(--jajan)"></span> Jajan</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="plan-category">Kategori</label>
+          <select id="plan-category" required></select>
+        </div>
+
+        <div class="field">
+          <label for="plan-date">Tanggal Plan</label>
+          <input type="date" id="plan-date" required />
+        </div>
+
+        <div class="field" id="plan-repeat-wrap">
+          <label for="plan-repeat">Pengulangan</label>
+          <div style="display:grid;grid-template-columns:1fr 96px;gap:8px;">
+            <select id="plan-repeat">
+              <option value="once">Sekali saja</option>
+              <option value="weekly">Tiap minggu (hari yg sama)</option>
+              <option value="daily">Tiap hari berturut-turut</option>
+            </select>
+            <input type="number" id="plan-repeat-count" min="1" max="12" value="3" class="hidden" aria-label="Jumlah pengulangan" />
+          </div>
+          <p class="hint" id="plan-repeat-hint">Tidak memotong saldo sekarang; baru otomatis mengurangi/menambah saldo saat tanggalnya tiba.</p>
+        </div>
+
+        <div id="plan-modal-preview" class="sim-preview"></div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-delete-plan" class="btn danger hidden">Hapus</button>
+          <button type="submit" class="btn primary flex-1">Simpan Plan</button>
         </div>
       </form>
     </div>

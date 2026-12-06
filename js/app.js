@@ -37,6 +37,7 @@ const state = {
   categories: [],
   bills: [],
   goals: [],
+  plans: [],
   settings: null,
   txFilter: 'all', // all | wajib | jajan | tabungan | income
   txSearch: '',
@@ -126,17 +127,19 @@ function updateOnlineBadge() {
 }
 
 async function loadAllData() {
-  const [transactions, categories, bills, goals, settings] = await Promise.all([
+  const [transactions, categories, bills, goals, plans, settings] = await Promise.all([
     getAll('transactions'),
     getAll('categories'),
     getAll('bills'),
     getAll('goals'),
+    getAll('plans'),
     getSettings()
   ]);
   state.transactions = transactions;
   state.categories = categories;
   state.bills = bills;
   state.goals = goals;
+  state.plans = plans;
   state.settings = settings;
   if (!state.periodKey) {
     state.periodKey = getCurrentPeriodKey(settings.cycleStartDay);
@@ -144,11 +147,38 @@ async function loadAllData() {
   applyTheme(settings.theme);
 }
 
+async function processDuePlans() {
+  const todayISO = toISODate(new Date());
+  const duePlans = state.plans.filter(
+    (p) => p.status !== 'realized' && p.date && p.date <= todayISO
+  );
+  if (duePlans.length === 0) return 0;
+
+  for (const plan of duePlans) {
+    const txId = generateId('tx');
+    await putOne('transactions', {
+      id: txId,
+      type: plan.type === 'income' ? 'income' : 'expense',
+      nature: plan.type === 'income' ? 'income' : plan.nature || 'jajan',
+      categoryId: plan.categoryId,
+      amount: Number(plan.amount) || 0,
+      date: plan.date,
+      note: `[Plan] ${plan.title}`,
+      planId: plan.id,
+      createdAt: Date.now()
+    });
+    await putOne('plans', { ...plan, status: 'realized', txId });
+  }
+  await loadAllData();
+  return duePlans.length;
+}
+
 function getSummary(periodKey = state.periodKey) {
   return calculatePeriodSummary({
     periodKey,
     transactions: state.transactions,
     bills: state.bills,
+    plans: state.plans,
     categories: state.categories,
     settings: state.settings
   });
@@ -166,55 +196,103 @@ function renderAll() {
   if (state.view === 'plan') renderPlan(summary);
 }
 
+function buildComparisonCardHTML(s) {
+  const prevKey = shiftPeriodKey(state.periodKey, -1);
+  const prev = getSummary(prevKey);
+  const diffAmt = s.totalExpense - prev.totalExpense;
+  const pct = calcPctChange(s.totalExpense, prev.totalExpense);
+
+  if (prev.totalExpense === 0) {
+    return `
+      <div class="card">
+        <div class="card-header" style="margin-bottom:4px;">
+          <h2 class="card-title inline-icon-text">${icon('trendingUp', 15)} Perbandingan vs ${prev.range.shortLabel}</h2>
+        </div>
+        <div class="hint">Belum ada data pengeluaran di ${prev.range.shortLabel} untuk dibandingkan.</div>
+      </div>`;
+  }
+
+  const isHemat = diffAmt < 0;
+  const isBoros = diffAmt > 0;
+  const cls = isHemat ? 'hemat' : isBoros ? 'boros' : '';
+  const statusBadge = isHemat
+    ? `<span class="badge income">Lebih Hemat ${Math.abs(pct)}%</span>`
+    : isBoros
+      ? `<span class="badge danger">Lebih Boros ${Math.abs(pct)}%</span>`
+      : `<span class="badge wajib">Sama</span>`;
+
+  const desc = isHemat
+    ? `Pengeluaranmu <strong>lebih hemat ${formatIDR(Math.abs(diffAmt))}</strong> dari ${prev.range.shortLabel}.`
+    : isBoros
+      ? `Pengeluaranmu <strong>lebih boros ${formatIDR(diffAmt)}</strong> dari ${prev.range.shortLabel}.`
+      : `Total pengeluaranmu sama persis dengan ${prev.range.shortLabel}.`;
+
+  return `
+    <div class="card ${cls}">
+      <div class="card-header" style="margin-bottom:6px;">
+        <h2 class="card-title inline-icon-text">${icon('trendingUp', 15)} Vs ${prev.range.shortLabel}</h2>
+        ${statusBadge}
+      </div>
+      <div style="font-size:13px;margin-bottom:8px;">${desc}</div>
+      <div class="goal-amounts">
+        <span>${s.range.shortLabel}: <strong>${formatIDR(s.totalExpense)}</strong></span>
+        <span>${prev.range.shortLabel}: <strong>${formatIDR(prev.totalExpense)}</strong></span>
+      </div>
+    </div>`;
+}
+
 // ==========================================
 // VIEW 1: DASHBOARD
 // ==========================================
 function renderDashboard(s) {
   const el = $('#view-dashboard');
+  const hasPlans = s.upcomingPlans.length > 0;
   const heroClass =
-    s.jajanStatus === 'over'
+    s.cashflow < 0 || (hasPlans && !s.planSufficient)
       ? 'status-over'
-      : s.jajanStatus === 'warning'
-        ? 'status-warning'
-        : '';
+      : '';
 
-  const modeLabel =
-    s.budgetMode === 'auto'
-      ? `${icon('zap', 13)} Otomatis`
-      : `${icon('edit', 13)} Manual`;
-  const progressPct = Math.min(100, Math.max(0, s.jajanUsedPct));
+  const simBoxHtml = hasPlans
+    ? `<div class="hero-sim-box ${s.planSufficient ? '' : 'deficit'}">
+         <div class="hero-sim-row">
+           <span>Simulasi Setelah Plan (${s.upcomingPlans.length} jadwal)</span>
+           <strong>${s.planSufficient ? 'Cukup' : 'Minus'}</strong>
+         </div>
+         <div class="hero-sim-row">
+           <span style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;">${formatIDR(s.projectedSaldo)}</span>
+           <span style="font-size:11px;opacity:0.92;">
+             ${s.plannedIncome > 0 ? `+${formatShortIDR(s.plannedIncome)} ` : ''}${s.plannedExpense > 0 ? `-${formatShortIDR(s.plannedExpense)}` : ''}
+           </span>
+         </div>
+         <div style="font-size:11px;opacity:0.9;">
+           ${
+             s.planSufficient
+               ? `Saldo sekarang cukup untuk semua plan mendatang (estimasi sisa ${formatIDR(s.projectedSaldo)}).`
+               : `Saldo sekarang kurang ${formatIDR(Math.abs(s.projectedSaldo))} untuk menjalankan semua plan.`
+           }
+         </div>
+       </div>`
+    : `<div class="hero-sim-box">
+         <div class="hero-sim-row">
+           <span>Belum ada Plan terjadwal bulan ini</span>
+           <button type="button" id="btn-hero-add-plan" class="mode-switch-pill">+ Buat Plan</button>
+         </div>
+         <div style="font-size:11px;opacity:0.88;">
+           Buat rencana keluar/masuk di tanggal tertentu untuk simulasi kecukupan saldo tanpa memotong saldo sekarang.
+         </div>
+       </div>`;
 
-  let heroHeadline = formatIDR(s.sisaJajan);
-  let heroSub = '';
-
-  if (s.jajanStatus === 'no-income') {
-    heroHeadline = 'Rp 0';
-    heroSub = `<span>Catat pemasukan dulu agar jatah otomatis terhitung, atau klik mode untuk pakai Budget Manual.</span>`;
-  } else if (s.jajanStatus === 'no-manual-budget') {
-    heroHeadline = 'Belum diatur';
-    heroSub = `<span>Budget jajan manual masih Rp 0. <button type="button" id="btn-set-manual-now" class="mode-switch-pill" style="margin-left:4px;">Atur Budget</button></span>`;
-  } else if (s.sisaJajan < 0) {
-    heroSub = `<span class="inline-icon-text">${icon('alertTriangle', 14)} Overbudget jajan ${formatIDR(Math.abs(s.sisaJajan))} dari jatah ${formatIDR(s.jajanAllowance)}</span>`;
-  } else {
-    const dailyInfo =
-      s.daysLeft > 0
-        ? `<span>Rata-rata: <strong>${formatIDR(s.dailySafeJajan)} / hari</strong> (${s.daysLeft} hari lagi)</span>`
-        : `<span>Periode selesai • Sisa ${formatIDR(s.sisaJajan)}</span>`;
-    heroSub = `<span>Jajan terpakai ${formatIDR(s.totalJajan)} dari ${formatIDR(s.jajanAllowance)}</span>${dailyInfo}`;
-  }
-
-  const formulaHtml =
-    s.budgetMode === 'auto'
-      ? `<div class="hero-formula">
-           <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
-           ${s.totalTarikTabungan > 0 ? `<span>Tarik tabungan: +${formatShortIDR(s.totalTarikTabungan)}</span>` : ''}
-           <span>Wajib: -${formatShortIDR(s.totalWajib)}</span>
-           ${s.unpaidBillsTotal > 0 ? `<span>Template wajib blm bayar: -${formatShortIDR(s.unpaidBillsTotal)}</span>` : ''}
-           ${s.reservedSavings > 0 ? `<span>Tabungan: -${formatShortIDR(s.reservedSavings)}</span>` : ''}
+  const manualBudgetHtml =
+    s.manualAllowance > 0
+      ? `<div class="hero-formula" style="justify-content:space-between;align-items:center;">
+           <span>Budget Jajan: <strong>${formatShortIDR(s.totalJajan)}</strong> / ${formatShortIDR(s.manualAllowance)}</span>
+           <span>Sisa: <strong>${formatIDR(s.manualAllowance - s.totalJajan)}</strong></span>
          </div>`
       : `<div class="hero-formula">
-           <span>Budget manual: ${s.manualAllowance > 0 ? formatIDR(s.manualAllowance) + ' / bulan' : 'Belum diatur'}</span>
-           <span>(Ubah di Pengaturan)</span>
+           <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
+           ${s.totalTarikTabungan > 0 ? `<span>Tarik tabungan: +${formatShortIDR(s.totalTarikTabungan)}</span>` : ''}
+           <span>Keluar: -${formatShortIDR(s.totalExpense)}</span>
+           ${s.totalTabungan > 0 ? `<span>Tabungan: -${formatShortIDR(s.totalTabungan)}</span>` : ''}
          </div>`;
 
   const todayISO = toISODate(new Date());
@@ -230,25 +308,24 @@ function renderDashboard(s) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
   el.innerHTML = `
-    <!-- Hero Safe-to-Spend -->
+    <!-- Hero Saldo Sekarang + Simulasi Plan -->
     <div class="card hero-card ${heroClass}">
       <div class="hero-top">
-        <span class="hero-label">Sisa Boleh Jajan</span>
-        <button id="btn-quick-mode" class="mode-switch-pill inline-icon-text" title="Ganti Mode Hitung Jatah Jajan">
-          ${modeLabel} ${icon('arrowLeftRight', 12)}
+        <span class="hero-label">Saldo Sekarang (${s.range.shortLabel})</span>
+        <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
+          ${icon('calendar', 12)} + Plan
         </button>
       </div>
-      <div class="hero-amount">${heroHeadline}</div>
-      <div class="hero-sub">${heroSub}</div>
-      <div class="hero-progress-track">
-        <div class="hero-progress-fill" style="width: ${progressPct}%"></div>
+      <div class="hero-amount">${formatIDR(s.cashflow)}</div>
+      <div class="hero-sub">
+        <span>Saldo nyata saat ini (belum dikurangi plan mendatang)</span>
       </div>
-      <div class="hero-foot">
-        <span>Jajan terpakai: ${s.jajanUsedPct}%</span>
-        <span>${s.budgetMode === 'auto' ? 'Safe-to-Spend' : 'Budget Manual'}</span>
-      </div>
-      ${formulaHtml}
+      ${simBoxHtml}
+      ${manualBudgetHtml}
     </div>
+
+    <!-- Perbandingan Bulan Ini vs Bulan Lalu (Lebih Hemat / Lebih Boros) -->
+    ${buildComparisonCardHTML(s)}
 
     <!-- 4 Key Numbers (Pengeluaran dipisah dari Tabungan) -->
     <div class="summary-grid two-col">
@@ -274,18 +351,47 @@ function renderDashboard(s) {
         }
       </div>
       <div class="stat-box">
-        <span class="stat-label">Sisa Kas</span>
-        <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
+        <span class="stat-label">Pengeluaran Hari Ini</span>
+        <span class="stat-val">${formatIDR(todaySummary.totalExpense)}</span>
+        <button class="btn sm" id="btn-goto-today-report" style="margin-top:6px;width:100%;padding:5px 8px;font-size:11px;">Cek Range</button>
       </div>
     </div>
 
-    <!-- Quick Today Spending Shortcut -->
-    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;">
-      <div>
-        <div class="hint">Pengeluaran Hari Ini (${formatDateID(todayISO)})</div>
-        <div style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">${formatIDR(todaySummary.totalExpense)}</div>
+    <!-- Plan Terjadwal Mendatang (Langsung di Halaman Awal) -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Plan Terjadwal (${s.upcomingPlans.length})</h2>
+          <p class="hint">Tidak memotong saldo sebelum tanggalnya tiba.</p>
+        </div>
+        <button class="btn sm primary" id="btn-add-plan">+ Plan</button>
       </div>
-      <button class="btn sm" id="btn-goto-today-report">Cek Range Tanggal</button>
+      ${
+        s.upcomingPlans.length > 0
+          ? `<div class="tx-list">
+              ${s.upcomingPlans
+                .map((p) => {
+                  const cat = catMap.get(p.categoryId) || { icon: 'calendar', name: 'Plan' };
+                  const isInc = p.type === 'income';
+                  return `
+                    <div class="plan-item" data-plan-id="${p.id}">
+                      <div class="tx-left">
+                        <div class="tx-icon ${isInc ? 'income' : p.nature || 'jajan'}">${icon(cat.icon, 18)}</div>
+                        <div class="tx-info">
+                          <div class="tx-name">${esc(p.title)}</div>
+                          <div class="tx-meta">
+                            <span class="badge ${isInc ? 'income' : p.nature || 'jajan'}">${isInc ? 'Plan Masuk' : p.nature === 'wajib' ? 'Plan Wajib' : 'Plan Jajan'}</span>
+                            <span>${formatDateID(p.date)}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="tx-amount ${isInc ? 'income' : 'expense'}">${isInc ? '+' : '-'}${formatIDR(p.amount)}</div>
+                    </div>`;
+                })
+                .join('')}
+            </div>`
+          : `<div class="empty-inline">Belum ada plan mendatang. Contoh: bikin plan 3× hari Minggu @ Rp 150.000 untuk cek apakah saldo cukup.</div>`
+      }
     </div>
 
     <!-- Wajib vs Jajan Bar -->
@@ -407,14 +513,15 @@ function renderDashboard(s) {
     </div>
   `;
 
-  $('#btn-quick-mode')?.addEventListener('click', async () => {
-    const nextMode = state.settings.budgetMode === 'auto' ? 'manual' : 'auto';
-    state.settings = await saveSettings({ budgetMode: nextMode });
-    showToast(nextMode === 'auto' ? 'Mode Jatah Jajan: Otomatis' : 'Mode Jatah Jajan: Manual');
-    renderAll();
+  $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
+  $('#btn-hero-add-plan')?.addEventListener('click', () => openPlanModal(null));
+  $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
+  el.querySelectorAll('.plan-item').forEach((node) => {
+    node.addEventListener('click', () => {
+      const p = state.plans.find((x) => x.id === node.dataset.planId);
+      if (p) openPlanModal(p);
+    });
   });
-
-  $('#btn-set-manual-now')?.addEventListener('click', openSettingsModal);
 
   $('#btn-dash-apply-bills')?.addEventListener('click', async () => {
     const count = await applyUnpaidBillsForPeriod(state.periodKey);
@@ -707,6 +814,8 @@ function renderReport(s) {
         </div>
       </div>
     </div>
+
+    ${isMonthMode ? buildComparisonCardHTML(s) : ''}
 
     <!-- Ringkasan Akhir -->
     <div class="card">
@@ -1706,6 +1815,128 @@ function openDepositModal(goal) {
 }
 
 // ==========================================
+// MODAL: PLAN TERJADWAL (Single / Weekly / Daily + Live Simulasi)
+// ==========================================
+let currentPlanType = 'expense';
+let currentPlanNature = 'jajan';
+
+function populatePlanCategories(type, nature, selectedId = null) {
+  const sel = $('#plan-category');
+  let cats = [];
+  if (type === 'income') {
+    cats = state.categories.filter((c) => c.group === 'income');
+  } else {
+    cats = state.categories.filter((c) => c.group === nature);
+  }
+  sel.innerHTML = cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  if (selectedId && cats.some((c) => c.id === selectedId)) {
+    sel.value = selectedId;
+  }
+}
+
+function getPlannedDates(startISO, repeatMode, repeatCount) {
+  if (!startISO) return [];
+  const count = repeatMode === 'once' ? 1 : Math.max(1, Math.min(12, Number(repeatCount) || 1));
+  const stepDays = repeatMode === 'weekly' ? 7 : repeatMode === 'daily' ? 1 : 0;
+  const [y, m, d] = startISO.split('-').map(Number);
+  const dates = [];
+  for (let i = 0; i < count; i++) {
+    const dt = new Date(y, m - 1, d + i * stepDays);
+    dates.push(toISODate(dt));
+  }
+  return dates;
+}
+
+function updatePlanModalPreview() {
+  const el = $('#plan-modal-preview');
+  const amt = parseMoneyInput($('#plan-amount').value);
+  const startDate = $('#plan-date').value;
+  const isEditing = Boolean($('#plan-id').value);
+  const repeatMode = isEditing ? 'once' : $('#plan-repeat').value;
+  const repeatCount = Number($('#plan-repeat-count').value) || 1;
+  const dates = getPlannedDates(startDate, repeatMode, repeatCount);
+
+  if (!amt || dates.length === 0) {
+    el.innerHTML = 'Isi nominal & tanggal plan untuk melihat simulasi kecukupan saldo.';
+    return;
+  }
+
+  const totalPlanAmt = amt * dates.length;
+  const s = getSummary(state.periodKey);
+  const existing = isEditing ? state.plans.find((p) => p.id === $('#plan-id').value) : null;
+  const existingDelta = existing
+    ? existing.type === 'income'
+      ? -(Number(existing.amount) || 0)
+      : Number(existing.amount) || 0
+    : 0;
+  const newDelta = currentPlanType === 'income' ? totalPlanAmt : -totalPlanAmt;
+  const nextProjected = s.projectedSaldo + existingDelta + newDelta;
+
+  const dateLabels = dates.map((d) => formatDateID(d).replace(/ \d{4}$/, '')).join(', ');
+  const statusText =
+    nextProjected >= 0
+      ? `<strong>Cukup</strong> • Estimasi saldo setelah semua plan: <strong>${formatIDR(nextProjected)}</strong>`
+      : `<strong style="color:var(--danger);">Kurang / Minus ${formatIDR(nextProjected)}</strong> — saldo sekarang belum mencukupi semua plan ini.`;
+
+  el.innerHTML = `
+    <div><strong>Jadwal (${dates.length}×):</strong> ${dateLabels} • Total <strong>${currentPlanType === 'income' ? '+' : '-'}${formatIDR(totalPlanAmt)}</strong></div>
+    <div style="margin-top:4px;">${statusText}</div>
+  `;
+}
+
+function setPlanType(type) {
+  currentPlanType = type;
+  $$('#plan-type-switch .seg-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.ptype === type)
+  );
+  $('#plan-nature-wrap').classList.toggle('hidden', type !== 'expense');
+  populatePlanCategories(type, currentPlanNature);
+  updatePlanModalPreview();
+}
+
+function setPlanNature(nature) {
+  currentPlanNature = nature;
+  $$('#plan-nature-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.pnature === nature)
+  );
+  populatePlanCategories(currentPlanType, nature);
+}
+
+function openPlanModal(plan = null) {
+  $('#modal-plan-title').textContent = plan ? 'Edit Plan Terjadwal' : 'Buat Plan Terjadwal';
+  $('#plan-id').value = plan ? plan.id : '';
+  $('#plan-title').value = plan ? plan.title : '';
+  $('#plan-amount').value = plan ? formatMoneyInput(plan.amount) : '';
+
+  // Default to tomorrow when creating new plan
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  $('#plan-date').value = plan ? plan.date : toISODate(tomorrow);
+
+  $('#plan-repeat-wrap').classList.toggle('hidden', Boolean(plan));
+  $('#plan-repeat').value = 'once';
+  $('#plan-repeat-count').value = 3;
+  $('#plan-repeat-count').classList.add('hidden');
+  $('#btn-delete-plan').classList.toggle('hidden', !plan);
+
+  currentPlanType = plan ? plan.type : 'expense';
+  currentPlanNature = plan && plan.nature === 'wajib' ? 'wajib' : 'jajan';
+
+  $$('#plan-type-switch .seg-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.ptype === currentPlanType)
+  );
+  $('#plan-nature-wrap').classList.toggle('hidden', currentPlanType !== 'expense');
+  $$('#plan-nature-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.pnature === currentPlanNature)
+  );
+  populatePlanCategories(currentPlanType, currentPlanNature, plan?.categoryId);
+  updatePlanModalPreview();
+
+  openModalEl('modal-plan');
+  setTimeout(() => $('#plan-title').focus(), 50);
+}
+
+// ==========================================
 // MODAL: SETTINGS & BACKUP
 // ==========================================
 function openSettingsModal() {
@@ -1942,8 +2173,12 @@ function switchView(viewName) {
 async function boot() {
   await initDB();
   await loadAllData();
+  const realizedCount = await processDuePlans();
   updateOnlineBadge();
   renderAll();
+  if (realizedCount > 0) {
+    showToast(`${realizedCount} plan jatuh tempo otomatis masuk ke transaksi`);
+  }
 
   // Online / Offline status
   window.addEventListener('online', updateOnlineBadge);
@@ -2309,6 +2544,86 @@ async function boot() {
     await loadAllData();
     closeModal('modal-goal-deposit');
     showToast(`Berhasil nabung ${formatIDR(amount)} ke "${goal.name}"`);
+    renderAll();
+  });
+
+  // Plan Terjadwal form events
+  $$('#plan-type-switch .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setPlanType(btn.dataset.ptype));
+  });
+  $$('#plan-nature-pills .pill').forEach((btn) => {
+    btn.addEventListener('click', () => setPlanNature(btn.dataset.pnature));
+  });
+  $('#plan-repeat').addEventListener('change', (e) => {
+    $('#plan-repeat-count').classList.toggle('hidden', e.target.value === 'once');
+    updatePlanModalPreview();
+  });
+  ['#plan-amount', '#plan-date', '#plan-repeat-count'].forEach((sel) => {
+    $(sel).addEventListener('input', updatePlanModalPreview);
+    $(sel).addEventListener('change', updatePlanModalPreview);
+  });
+
+  $('#form-plan').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#plan-id').value;
+    const title = $('#plan-title').value.trim();
+    const amount = parseMoneyInput($('#plan-amount').value);
+    const startDate = $('#plan-date').value;
+    const categoryId = $('#plan-category').value;
+    if (!title || !amount || amount <= 0 || !startDate) return;
+
+    if (id) {
+      const existing = state.plans.find((p) => p.id === id);
+      await putOne('plans', {
+        id,
+        title,
+        type: currentPlanType,
+        nature: currentPlanType === 'income' ? 'income' : currentPlanNature,
+        categoryId,
+        amount,
+        date: startDate,
+        status: existing?.status || 'pending',
+        createdAt: existing?.createdAt || Date.now()
+      });
+    } else {
+      const repeatMode = $('#plan-repeat').value;
+      const repeatCount = Number($('#plan-repeat-count').value) || 1;
+      const dates = getPlannedDates(startDate, repeatMode, repeatCount);
+      for (const dt of dates) {
+        await putOne('plans', {
+          id: generateId('plan'),
+          title,
+          type: currentPlanType,
+          nature: currentPlanType === 'income' ? 'income' : currentPlanNature,
+          categoryId,
+          amount,
+          date: dt,
+          status: 'pending',
+          createdAt: Date.now()
+        });
+      }
+    }
+
+    await loadAllData();
+    const realizedNow = await processDuePlans();
+    closeModal('modal-plan');
+    showToast(
+      realizedNow > 0
+        ? `Plan disimpan & ${realizedNow} jadwal hari ini langsung masuk transaksi`
+        : id
+          ? 'Plan diperbarui'
+          : 'Plan terjadwal disimpan'
+    );
+    renderAll();
+  });
+
+  $('#btn-delete-plan').addEventListener('click', async () => {
+    const id = $('#plan-id').value;
+    if (!id) return;
+    await deleteOne('plans', id);
+    await loadAllData();
+    closeModal('modal-plan');
+    showToast('Plan dihapus');
     renderAll();
   });
 }

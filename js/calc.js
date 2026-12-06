@@ -104,6 +104,7 @@ export function calculatePeriodSummary({
   periodKey,
   transactions = [],
   bills = [],
+  plans = [],
   categories = [],
   settings = {},
   now = new Date()
@@ -272,6 +273,27 @@ export function calculatePeriodSummary({
   const dailyTrend = Array.from(dailyMap.values());
   const peakDay = dailyTrend.reduce((max, d) => (d.total > (max?.total || 0) ? d : max), null);
 
+  // Scheduled Plans (future dates only — do NOT reduce current cashflow until due date arrives)
+  const upcomingPlans = plans
+    .filter(
+      (p) =>
+        p.status !== 'realized' &&
+        p.date >= range.startISO &&
+        p.date <= range.endISO &&
+        p.date > todayISO
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const plannedExpense = upcomingPlans
+    .filter((p) => p.type !== 'income')
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const plannedIncome = upcomingPlans
+    .filter((p) => p.type === 'income')
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const plannedNet = plannedIncome - plannedExpense;
+  const projectedSaldo = cashflow + plannedNet;
+  const planSufficient = projectedSaldo >= 0;
+
   // Ratios
   const wajibRatio = totalExpense > 0 ? Math.round((totalWajib / totalExpense) * 100) : 0;
   const jajanRatio = totalExpense > 0 ? 100 - wajibRatio : 0;
@@ -295,6 +317,12 @@ export function calculatePeriodSummary({
     effectiveTabungan,
     reservedSavings,
     cashflow,
+    upcomingPlans,
+    plannedExpense,
+    plannedIncome,
+    plannedNet,
+    projectedSaldo,
+    planSufficient,
     budgetMode,
     savingsTarget,
     manualAllowance,
