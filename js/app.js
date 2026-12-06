@@ -362,9 +362,14 @@ function renderDashboard(s) {
       ${greetingHtml}
       <div class="hero-top">
         <span class="hero-label">${s.carryOverEnabled ? 'Total Saldo Sekarang' : `Saldo ${s.range.shortLabel}`}</span>
-        <button id="btn-hero-sim" class="mode-switch-pill inline-icon-text" title="Simulasi iseng-iseng">
-          ${icon('sliders', 12)} Simulasi
-        </button>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-hero-sim" class="mode-switch-pill inline-icon-text" title="Simulasi iseng-iseng">
+            ${icon('sliders', 12)} Simulasi
+          </button>
+          <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
+            ${icon('calendar', 12)} + Plan
+          </button>
+        </div>
       </div>
       <div class="hero-amount">${formatIDR(s.totalSaldoSekarang)}</div>
       <div class="hero-sub">
@@ -686,6 +691,7 @@ function renderDashboard(s) {
     state.planTab = 'sim';
     switchView('plan');
   });
+  $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-set-daily-limit')?.addEventListener('click', openDailyLimitModal);
   $('#btn-open-budgets')?.addEventListener('click', openBudgetsModal);
