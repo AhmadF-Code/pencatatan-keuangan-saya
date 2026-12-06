@@ -47,6 +47,7 @@ const state = {
   txFilter: 'all', // all | wajib | jajan | tabungan | income
   txSearch: '',
   reportFilter: 'all', // all | wajib | jajan
+  reportTab: 'expense', // 'expense' | 'income'
   debtFilter: 'active', // active | utang | piutang | paid
   reportPreset: 'month', // 'today' | '7days' | 'month' | 'year' | 'custom'
   reportStartDate: '',
@@ -999,6 +1000,51 @@ function buildWhatsAppSummaryText(r, s, rangeTitle, isMonthMode) {
   return lines.join('\n');
 }
 
+function buildIncomeComparisonCardHTML(s) {
+  const prevKey = shiftPeriodKey(state.periodKey, -1);
+  const prev = getSummary(prevKey);
+  const diffAmt = s.totalIncome - prev.totalIncome;
+  const pct = calcPctChange(s.totalIncome, prev.totalIncome);
+
+  if (prev.totalIncome === 0) {
+    return `
+      <div class="card">
+        <div class="card-header" style="margin-bottom:4px;">
+          <h2 class="card-title inline-icon-text">${icon('trendingUp', 15)} Pemasukan vs ${prev.range.shortLabel}</h2>
+        </div>
+        <div class="hint">Belum ada data pemasukan di ${prev.range.shortLabel} untuk dibandingkan.</div>
+      </div>`;
+  }
+
+  const isUp = diffAmt > 0;
+  const isDown = diffAmt < 0;
+  const cls = isUp ? 'hemat' : isDown ? 'boros' : '';
+  const statusBadge = isUp
+    ? `<span class="badge income">Naik ${Math.abs(pct)}%</span>`
+    : isDown
+      ? `<span class="badge danger">Turun ${Math.abs(pct)}%</span>`
+      : `<span class="badge wajib">Sama</span>`;
+
+  const desc = isUp
+    ? `Pemasukanmu <strong>naik ${formatIDR(diffAmt)}</strong> dibanding ${prev.range.shortLabel}.`
+    : isDown
+      ? `Pemasukanmu <strong>turun ${formatIDR(Math.abs(diffAmt))}</strong> dibanding ${prev.range.shortLabel}.`
+      : `Total pemasukanmu sama persis dengan ${prev.range.shortLabel}.`;
+
+  return `
+    <div class="card ${cls}">
+      <div class="card-header" style="margin-bottom:6px;">
+        <h2 class="card-title inline-icon-text">${icon('trendingUp', 15)} Pemasukan vs ${prev.range.shortLabel}</h2>
+        ${statusBadge}
+      </div>
+      <div style="font-size:13px;margin-bottom:8px;">${desc}</div>
+      <div class="goal-amounts">
+        <span>${s.range.shortLabel}: <strong>${formatIDR(s.totalIncome)}</strong></span>
+        <span>${prev.range.shortLabel}: <strong>${formatIDR(prev.totalIncome)}</strong></span>
+      </div>
+    </div>`;
+}
+
 // ==========================================
 // VIEW 3: REPORT ("Duit Gua Kemana?" + Custom Date Range)
 // ==========================================
@@ -1060,6 +1106,37 @@ function renderReport(s) {
 
   const wajibCatOpts = state.categories.filter((c) => c.group === 'wajib');
   const jajanCatOpts = state.categories.filter((c) => c.group === 'jajan');
+  const incomeCatOpts = state.categories.filter((c) => c.group === 'income');
+  const isIncomeTab = state.reportTab === 'income';
+
+  // Income breakdown & list for Tab Pemasukan
+  const incomeList = r.transactions.filter((tx) => tx.type === 'income');
+  const incomeBreakdownMap = new Map();
+  for (const tx of incomeList) {
+    const cat = catMap.get(tx.categoryId) || { id: tx.categoryId || 'inc', name: 'Pemasukan Lain', icon: 'coins', color: '#0d9488' };
+    const prev = incomeBreakdownMap.get(cat.id) || {
+      categoryId: cat.id,
+      name: cat.name,
+      icon: cat.icon,
+      color: cat.color || '#0d9488',
+      amount: 0,
+      count: 0
+    };
+    prev.amount += Number(tx.amount) || 0;
+    prev.count += 1;
+    incomeBreakdownMap.set(cat.id, prev);
+  }
+  const incomeBreakdown = Array.from(incomeBreakdownMap.values()).sort((a, b) => b.amount - a.amount);
+  const incomePalette = ['#059669', '#2563eb', '#0d9488', '#0284c7', '#4f46e5'];
+  const incomeDonutSvg = renderDonutChart(
+    incomeBreakdown.map((b, idx) => ({
+      label: b.name,
+      value: b.amount,
+      color: incomePalette[idx % incomePalette.length]
+    })),
+    'Pemasukan',
+    formatShortIDR(r.totalIncome)
+  );
 
   let expDiff = null;
   let jajanDiff = null;
@@ -1203,6 +1280,12 @@ function renderReport(s) {
       : '';
 
   el.innerHTML = `
+    <!-- Sub-tab Report: Pengeluaran vs Pemasukan -->
+    <div class="segmented" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn ${!isIncomeTab ? 'active' : ''}" data-reptab="expense">Pengeluaran</button>
+      <button type="button" class="seg-btn ${isIncomeTab ? 'active' : ''}" data-reptab="income">Pemasukan</button>
+    </div>
+
     <!-- Filter Rentang Tanggal & Share -->
     <div class="card">
       <div class="card-header" style="margin-bottom:8px;">
@@ -1231,25 +1314,34 @@ function renderReport(s) {
         </div>
       </div>
       <div class="field" style="margin-top:10px;">
-        <label for="report-cat-select">Filter per Kebutuhan / Kategori</label>
+        <label for="report-cat-select">${isIncomeTab ? 'Filter Sumber Pemasukan' : 'Filter per Kebutuhan / Kategori'}</label>
         <select id="report-cat-select">
-          <option value="all" ${!selectedCatObj ? 'selected' : ''}>Semua Kategori / Kebutuhan</option>
-          <optgroup label="Pengeluaran Wajib">
-            ${wajibCatOpts
-              .map(
-                (c) =>
-                  `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
-              )
-              .join('')}
-          </optgroup>
-          <optgroup label="Pengeluaran Jajan">
-            ${jajanCatOpts
-              .map(
-                (c) =>
-                  `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
-              )
-              .join('')}
-          </optgroup>
+          <option value="all" ${!selectedCatObj ? 'selected' : ''}>${isIncomeTab ? 'Semua Sumber Pemasukan' : 'Semua Kategori / Kebutuhan'}</option>
+          ${
+            isIncomeTab
+              ? incomeCatOpts
+                  .map(
+                    (c) =>
+                      `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+                  )
+                  .join('')
+              : `<optgroup label="Pengeluaran Wajib">
+                   ${wajibCatOpts
+                     .map(
+                       (c) =>
+                         `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+                     )
+                     .join('')}
+                 </optgroup>
+                 <optgroup label="Pengeluaran Jajan">
+                   ${jajanCatOpts
+                     .map(
+                       (c) =>
+                         `<option value="${c.id}" ${state.reportCategory === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+                     )
+                     .join('')}
+                 </optgroup>`
+          }
         </select>
       </div>
     </div>
@@ -1257,7 +1349,7 @@ function renderReport(s) {
     ${
       selectedCatObj
         ? `
-      <!-- Highlight Hasil Filter per Kebutuhan -->
+      <!-- Highlight Hasil Filter per Kebutuhan / Sumber -->
       <div class="card hero-card">
         <div class="hero-top">
           <span class="hero-label inline-icon-text">${icon(selectedCatObj.icon, 14)} ${esc(selectedCatObj.name)} • ${rangeTitle}</span>
@@ -1276,13 +1368,75 @@ function renderReport(s) {
         ${
           filteredCatTx.length > 0
             ? `<div class="tx-list">${filteredCatTx.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
-            : `<div class="empty-inline">Belum ada pengeluaran "${esc(selectedCatObj.name)}" pada rentang ${rangeTitle}.</div>`
+            : `<div class="empty-inline">Belum ada transaksi "${esc(selectedCatObj.name)}" pada rentang ${rangeTitle}.</div>`
         }
       </div>`
         : ''
     }
 
-    ${isMonthMode ? buildComparisonCardHTML(s) : ''}
+    ${
+      isIncomeTab
+        ? `
+      <!-- TAB PEMASUKAN -->
+      ${isMonthMode ? buildIncomeComparisonCardHTML(s) : ''}
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title inline-icon-text">${icon('trendingUp', 16)} Ringkasan Pemasukan (${rangeTitle})</h2>
+          <span class="hint">${incomeList.length} transaksi</span>
+        </div>
+        <div class="summary-grid two-col" style="margin-bottom:0;">
+          <div class="stat-box">
+            <span class="stat-label">Total Pemasukan</span>
+            <span class="stat-val income">${formatIDR(r.totalIncome)}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Rata-rata / Transaksi</span>
+            <span class="stat-val">${formatIDR(incomeList.length > 0 ? Math.round(r.totalIncome / incomeList.length) : 0)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Sumber Pemasukan</h2>
+        </div>
+        <div class="donut-wrap">
+          ${incomeDonutSvg}
+          <div class="donut-legend">
+            ${
+              incomeBreakdown.length > 0
+                ? incomeBreakdown
+                    .map((b, idx) => {
+                      const pct = r.totalIncome > 0 ? Math.round((b.amount / r.totalIncome) * 100) : 0;
+                      return `
+                        <div class="donut-legend-row">
+                          <span class="legend-item"><span class="dot" style="background:${incomePalette[idx % incomePalette.length]}"></span>${esc(b.name)} (${pct}%)</span>
+                          <strong>${formatIDR(b.amount)}</strong>
+                        </div>`;
+                    })
+                    .join('')
+                : `<div class="empty-inline">Belum ada pemasukan di rentang ini.</div>`
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Daftar Pemasukan (${rangeTitle})</h2>
+          <strong>${formatIDR(r.totalIncome)}</strong>
+        </div>
+        ${
+          incomeList.length > 0
+            ? `<div class="tx-list">${incomeList.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+            : `<div class="empty-inline">Belum ada catatan pemasukan pada rentang tanggal ini.</div>`
+        }
+      </div>
+      `
+        : `
+      <!-- TAB PENGELUARAN -->
+      ${isMonthMode ? buildComparisonCardHTML(s) : ''}
 
     <!-- Insight Otomatis -->
     ${
@@ -1513,7 +1667,17 @@ function renderReport(s) {
           : `<div class="empty-inline">Belum ada data pada filter ini.</div>`
       }
     </div>
+    `
+    }
   `;
+
+  el.querySelectorAll('[data-reptab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.reportTab = btn.dataset.reptab;
+      state.reportCategory = 'all';
+      renderReport(s);
+    });
+  });
 
   el.querySelectorAll('[data-rpreset]').forEach((btn) => {
     btn.addEventListener('click', () => {
