@@ -157,30 +157,25 @@ async function loadAllData() {
   applyTheme(settings.theme);
 }
 
-async function processDuePlans() {
-  const todayISO = toISODate(new Date());
-  const duePlans = state.plans.filter(
-    (p) => p.status !== 'realized' && p.date && p.date <= todayISO
-  );
-  if (duePlans.length === 0) return 0;
+async function realizePlanById(planId) {
+  const plan = state.plans.find((p) => p.id === planId);
+  if (!plan || plan.status === 'realized') return false;
 
-  for (const plan of duePlans) {
-    const txId = generateId('tx');
-    await putOne('transactions', {
-      id: txId,
-      type: plan.type === 'income' ? 'income' : 'expense',
-      nature: plan.type === 'income' ? 'income' : plan.nature || 'jajan',
-      categoryId: plan.categoryId,
-      amount: Number(plan.amount) || 0,
-      date: plan.date,
-      note: `[Plan] ${plan.title}`,
-      planId: plan.id,
-      createdAt: Date.now()
-    });
-    await putOne('plans', { ...plan, status: 'realized', txId });
-  }
+  const txId = generateId('tx');
+  await putOne('transactions', {
+    id: txId,
+    type: plan.type === 'income' ? 'income' : 'expense',
+    nature: plan.type === 'income' ? 'income' : plan.nature || 'jajan',
+    categoryId: plan.categoryId,
+    amount: Number(plan.amount) || 0,
+    date: plan.date,
+    note: `[Plan] ${plan.title}`,
+    planId: plan.id,
+    createdAt: Date.now()
+  });
+  await putOne('plans', { ...plan, status: 'realized', txId });
   await loadAllData();
-  return duePlans.length;
+  return true;
 }
 
 function getSummary(periodKey = state.periodKey) {
@@ -498,7 +493,7 @@ function renderDashboard(s) {
       <div class="card-header">
         <div>
           <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Plan Terjadwal (${s.upcomingPlans.length})</h2>
-          <p class="hint">Tidak memotong saldo sebelum tanggalnya tiba.</p>
+          <p class="hint">Tidak mempengaruhi saldo sampai kamu klik <strong>Realisasi</strong>.</p>
         </div>
         <button class="btn sm primary" id="btn-add-plan">+ Plan</button>
       </div>
@@ -510,23 +505,25 @@ function renderDashboard(s) {
                   const cat = catMap.get(p.categoryId) || { icon: 'calendar', name: 'Plan' };
                   const isInc = p.type === 'income';
                   return `
-                    <div class="plan-item" data-plan-id="${p.id}">
-                      <div class="tx-left">
+                    <div class="plan-item" style="cursor:default;">
+                      <div class="tx-left" data-plan-id="${p.id}" style="cursor:pointer;flex:1;">
                         <div class="tx-icon ${isInc ? 'income' : p.nature || 'jajan'}">${icon(cat.icon, 18)}</div>
                         <div class="tx-info">
                           <div class="tx-name">${esc(p.title)}</div>
                           <div class="tx-meta">
                             <span class="badge ${isInc ? 'income' : p.nature || 'jajan'}">${isInc ? 'Plan Masuk' : p.nature === 'wajib' ? 'Plan Wajib' : 'Plan Jajan'}</span>
+                            ${p.isDue ? `<span class="badge warning">Jatuh Tempo</span>` : ''}
                             <span>${formatDateID(p.date)}</span>
                           </div>
+                          <div class="tx-amount ${isInc ? 'income' : 'expense'}" style="text-align:left;margin-top:2px;">${isInc ? '+' : '-'}${formatIDR(p.amount)}</div>
                         </div>
                       </div>
-                      <div class="tx-amount ${isInc ? 'income' : 'expense'}">${isInc ? '+' : '-'}${formatIDR(p.amount)}</div>
+                      <button type="button" class="btn sm primary" data-realize-plan="${p.id}">Realisasi</button>
                     </div>`;
                 })
                 .join('')}
             </div>`
-          : `<div class="empty-inline">Belum ada plan mendatang. Contoh: bikin plan 3× hari Minggu @ Rp 150.000 untuk cek apakah saldo cukup.</div>`
+          : `<div class="empty-inline">Belum ada plan terjadwal. Contoh: bikin plan 3× hari Minggu @ Rp 150.000 — baru memotong saldo jika kamu klik Realisasi.</div>`
       }
     </div>
 
@@ -684,10 +681,25 @@ function renderDashboard(s) {
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-set-daily-limit')?.addEventListener('click', openDailyLimitModal);
   $('#btn-open-budgets')?.addEventListener('click', openBudgetsModal);
-  el.querySelectorAll('.plan-item').forEach((node) => {
+  el.querySelectorAll('[data-plan-id]').forEach((node) => {
     node.addEventListener('click', () => {
       const p = state.plans.find((x) => x.id === node.dataset.planId);
       if (p) openPlanModal(p);
+    });
+  });
+  el.querySelectorAll('[data-realize-plan]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const p = state.plans.find((x) => x.id === btn.dataset.realizePlan);
+      if (!p) return;
+      const ok = await realizePlanById(p.id);
+      if (ok) {
+        showToast(
+          p.type === 'income'
+            ? `Plan "${p.title}" direalisasikan (+${formatIDR(p.amount)} ke saldo)`
+            : `Plan "${p.title}" direalisasikan (-${formatIDR(p.amount)} dari saldo)`
+        );
+        renderAll();
+      }
     });
   });
 
@@ -3097,12 +3109,8 @@ function switchView(viewName) {
 async function boot() {
   await initDB();
   await loadAllData();
-  const realizedCount = await processDuePlans();
   updateOnlineBadge();
   renderAll();
-  if (realizedCount > 0) {
-    showToast(`${realizedCount} plan jatuh tempo otomatis masuk ke transaksi`);
-  }
 
   // Online / Offline status
   window.addEventListener('online', updateOnlineBadge);
@@ -3550,15 +3558,8 @@ async function boot() {
     }
 
     await loadAllData();
-    const realizedNow = await processDuePlans();
     closeModal('modal-plan');
-    showToast(
-      realizedNow > 0
-        ? `Plan disimpan & ${realizedNow} jadwal hari ini langsung masuk transaksi`
-        : id
-          ? 'Plan diperbarui'
-          : 'Plan terjadwal disimpan'
-    );
+    showToast(id ? 'Plan diperbarui' : 'Plan terjadwal disimpan (klik Realisasi jika sudah terjadi)');
     renderAll();
   });
 

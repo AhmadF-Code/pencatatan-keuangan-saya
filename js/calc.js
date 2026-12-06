@@ -295,15 +295,15 @@ export function calculatePeriodSummary({
   const dailyTrend = Array.from(dailyMap.values());
   const peakDay = dailyTrend.reduce((max, d) => (d.total > (max?.total || 0) ? d : max), null);
 
-  // Scheduled Plans (future dates only — do NOT reduce current cashflow until due date arrives)
+  // Scheduled Plans (all pending plans in this period — never affect current saldo until user clicks Realisasi)
   const upcomingPlans = plans
     .filter(
       (p) =>
         p.status !== 'realized' &&
         p.date >= range.startISO &&
-        p.date <= range.endISO &&
-        p.date > todayISO
+        p.date <= range.endISO
     )
+    .map((p) => ({ ...p, isDue: p.date <= todayISO }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const plannedExpense = upcomingPlans
