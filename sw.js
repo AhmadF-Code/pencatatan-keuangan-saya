@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dompetku-pwa-v33';
+const CACHE_NAME = 'dompetku-pwa-v34';
 const ASSETS = [
   './',
   './index.html',

@@ -123,6 +123,13 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
 }
 
+function applyAppName(name) {
+  const clean = (name || '').trim() || 'DompetKu';
+  const titleEl = $('.brand-title');
+  if (titleEl) titleEl.textContent = clean;
+  document.title = `${clean} — Monitoring Keuangan`;
+}
+
 function updateOnlineBadge() {
   const badge = $('#offline-badge');
   if (navigator.onLine) {
@@ -155,6 +162,7 @@ async function loadAllData() {
     state.periodKey = getCurrentPeriodKey(settings.cycleStartDay);
   }
   applyTheme(settings.theme);
+  applyAppName(settings.appName);
 }
 
 async function realizePlanById(planId) {
@@ -979,7 +987,8 @@ function buildWhatsAppSummaryText(r, s, rangeTitle, isMonthMode) {
     });
   }
 
-  lines.push(``, `_Dibuat dari DompetKu PWA_`);
+  const appLabel = (state.settings?.appName || 'DompetKu').trim() || 'DompetKu';
+  lines.push(``, `_Dibuat dari ${appLabel}_`);
   return lines.join('\n');
 }
 
@@ -2912,7 +2921,11 @@ function openSettingsModal() {
 
     <!-- Cycle & Theme -->
     <div class="settings-section">
-      <h3 class="inline-icon-text">${icon('calendar', 15)} Siklus Bulanan, Saldo & Tampilan</h3>
+      <h3 class="inline-icon-text">${icon('calendar', 15)} Profil Aplikasi, Siklus & Tampilan</h3>
+      <div class="field">
+        <label for="set-app-name">Nama Aplikasi</label>
+        <input type="text" id="set-app-name" maxlength="30" placeholder="Misal: DompetKu, Keuangan Ahmad" value="${esc(s.appName || 'DompetKu')}" />
+      </div>
       <label class="checkbox-row">
         <input type="checkbox" id="set-carry-over" ${s.carryOverEnabled !== false ? 'checked' : ''} />
         <span><strong>Carry-Over Saldo:</strong> Sisa saldo bulan lalu otomatis lanjut ke bulan berikutnya</span>
@@ -2989,17 +3002,20 @@ function openSettingsModal() {
   });
 
   $('#btn-save-settings').addEventListener('click', async () => {
+    const appName = $('#set-app-name').value.trim() || 'DompetKu';
     const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
     const carryOverEnabled = $('#set-carry-over').checked;
     const theme = $('#set-theme').value;
 
     state.settings = await saveSettings({
+      appName,
       cycleStartDay,
       carryOverEnabled,
       theme
     });
     state.periodKey = getCurrentPeriodKey(cycleStartDay);
     applyTheme(theme);
+    applyAppName(appName);
     closeModal('modal-settings');
     showToast('Pengaturan disimpan');
     renderAll();

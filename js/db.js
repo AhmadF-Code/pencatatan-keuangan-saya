@@ -4,6 +4,7 @@ const DB_VERSION = 4;
 
 export const DEFAULT_SETTINGS = {
   key: 'app',
+  appName: 'DompetKu',
   budgetMode: 'auto', // 'auto' | 'manual'
   manualJajanBudget: 0,
   savingsTarget: 0,
