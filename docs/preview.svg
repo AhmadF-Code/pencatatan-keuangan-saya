@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#eff6ff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+    <linearGradient id="heroBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0f172a" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="960" height="540" rx="24" fill="url(#bgGrad)"/>
+
+  <!-- ==================== PHONE 1: RINGKAS / DASHBOARD ==================== -->
+  <g transform="translate(48, 32)" filter="url(#shadow)">
+    <rect width="264" height="476" rx="30" fill="#0f172a"/>
+    <rect x="8" y="8" width="248" height="460" rx="24" fill="#f1f5f9"/>
+
+    <!-- Topbar -->
+    <rect x="8" y="8" width="248" height="52" rx="24" fill="#ffffff"/>
+    <rect x="8" y="34" width="248" height="26" fill="#ffffff"/>
+    <rect x="20" y="20" width="26" height="26" rx="8" fill="#dbeafe"/>
+    <rect x="26" y="28" width="14" height="10" rx="2" fill="none" stroke="#2563eb" stroke-width="2"/>
+    <text x="54" y="32" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0f172a">DompetKu</text>
+    <rect x="54" y="36" width="52" height="11" rx="5" fill="#dbeafe"/>
+    <text x="60" y="44" font-family="Segoe UI, Arial, sans-serif" font-size="7" font-weight="600" fill="#1d4ed8">Offline Ready</text>
+
+    <!-- Hero Card -->
+    <rect x="18" y="70" width="228" height="122" rx="14" fill="url(#heroBlue)"/>
+    <text x="30" y="88" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" fill="#ffffff">Hi, Oji</text>
+    <text x="30" y="102" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#bfdbfe">TOTAL SALDO SEKARANG</text>
+    <rect x="174" y="84" width="60" height="18" rx="9" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="184" y="96" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="600" fill="#ffffff">Simulasi</text>
+    <text x="30" y="126" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="800" fill="#ffffff">Rp 5.150.000</text>
+    <rect x="28" y="138" width="208" height="44" rx="9" fill="#ffffff" fill-opacity="0.16"/>
+    <text x="36" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#e0f2fe">Simulasi Setelah Plan (3 jadwal)</text>
+    <text x="206" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#ffffff">Cukup</text>
+    <text x="36" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="800" fill="#ffffff">Rp 4.700.000</text>
+    <text x="188" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#dbeafe">-Rp450rb</text>
+
+    <!-- Comparison Badge Card -->
+    <rect x="18" y="200" width="228" height="44" rx="12" fill="#ffffff" stroke="#10b981" stroke-width="1"/>
+    <text x="28" y="216" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#0f172a">Vs Nov 2026</text>
+    <rect x="160" y="206" width="76" height="15" rx="7" fill="#d1fae5"/>
+    <text x="166" y="216" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" font-weight="700" fill="#059669">Lebih Hemat 14%</text>
+    <text x="28" y="234" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#475569">Hemat Rp 420.000 dari bulan lalu</text>
+
+    <!-- Daily Limit Card -->
+    <rect x="18" y="252" width="228" height="66" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="28" y="269" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Pengeluaran Hari Ini</text>
+    <rect x="184" y="259" width="52" height="16" rx="6" fill="#2563eb"/>
+    <text x="191" y="270" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" font-weight="700" fill="#ffffff">Ubah Limit</text>
+    <text x="28" y="290" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" fill="#0f172a">Rp 65.000</text>
+    <rect x="168" y="279" width="68" height="14" rx="7" fill="#d1fae5"/>
+    <text x="174" y="289" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" font-weight="700" fill="#059669">Sisa Rp 85.000</text>
+    <rect x="28" y="299" width="208" height="6" rx="3" fill="#e2e8f0"/>
+    <rect x="28" y="299" width="90" height="6" rx="3" fill="#2563eb"/>
+
+    <!-- Plan Terjadwal Card -->
+    <rect x="18" y="326" width="228" height="86" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="28" y="344" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Plan Terjadwal (3)</text>
+    <rect x="28" y="352" width="208" height="48" rx="9" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="38" y="368" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#0f172a">Jalan Hari Minggu</text>
+    <text x="38" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#64748b">13 Des • -Rp 150.000</text>
+    <rect x="174" y="364" width="54" height="22" rx="7" fill="#2563eb"/>
+    <text x="183" y="378" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#ffffff">Realisasi</text>
+
+    <!-- Bottom Nav -->
+    <rect x="8" y="424" width="248" height="44" rx="0" fill="#ffffff"/>
+    <text x="20" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#2563eb">Ringkas</text>
+    <text x="66" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Transaksi</text>
+    <text x="118" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Report</text>
+    <text x="160" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Rencana</text>
+    <text x="206" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Pinjaman</text>
+    <circle cx="232" cy="406" r="16" fill="#2563eb"/>
+    <text x="226" y="412" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#ffffff">+</text>
+  </g>
+
+  <!-- ==================== PHONE 2: REPORT & INSIGHT ==================== -->
+  <g transform="translate(348, 20)" filter="url(#shadow)">
+    <rect width="264" height="496" rx="30" fill="#0f172a"/>
+    <rect x="8" y="8" width="248" height="480" rx="24" fill="#f1f5f9"/>
+
+    <!-- Subtabs -->
+    <rect x="18" y="22" width="228" height="28" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="21" y="25" width="110" height="22" rx="8" fill="#2563eb"/>
+    <text x="48" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#ffffff">Pengeluaran</text>
+    <text x="162" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="600" fill="#64748b">Pemasukan</text>
+
+    <!-- Range & Share WA -->
+    <rect x="18" y="58" width="228" height="62" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="75" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#0f172a">Rentang Tanggal</text>
+    <rect x="150" y="64" width="38" height="17" rx="6" fill="#16a34a"/>
+    <text x="161" y="75" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#ffffff">WA</text>
+    <rect x="192" y="64" width="44" height="17" rx="6" fill="#f1f5f9" stroke="#e2e8f0"/>
+    <text x="202" y="75" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#0f172a">CSV</text>
+    <rect x="28" y="88" width="46" height="20" rx="10" fill="#f1f5f9"/>
+    <text x="36" y="101" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#475569">Hari Ini</text>
+    <rect x="78" y="88" width="52" height="20" rx="10" fill="#2563eb"/>
+    <text x="86" y="101" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" font-weight="700" fill="#ffffff">Bulan Ini</text>
+    <rect x="134" y="88" width="54" height="20" rx="10" fill="#f1f5f9"/>
+    <text x="142" y="101" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#475569">Tahun Ini</text>
+    <rect x="192" y="88" width="44" height="20" rx="10" fill="#f1f5f9"/>
+    <text x="200" y="101" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#475569">Custom</text>
+
+    <!-- Insight Card -->
+    <rect x="18" y="128" width="228" height="62" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="145" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Insight Otomatis</text>
+    <rect x="28" y="152" width="208" height="28" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="35" y="164" font-family="Segoe UI, Arial, sans-serif" font-size="7.8" fill="#0f172a">Rata-rata keluar: Rp 118rb / hari</text>
+    <text x="35" y="175" font-family="Segoe UI, Arial, sans-serif" font-size="7.8" fill="#0f172a">Rasio menabung: 24% dari pemasukan</text>
+
+    <!-- Donut Chart Card -->
+    <rect x="18" y="198" width="228" height="104" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="215" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Komposisi Wajib vs Jajan</text>
+    <circle cx="72" cy="258" r="28" fill="none" stroke="#2563eb" stroke-width="12" stroke-dasharray="120 56" transform="rotate(-90 72 258)"/>
+    <circle cx="72" cy="258" r="28" fill="none" stroke="#f97316" stroke-width="12" stroke-dasharray="56 120" stroke-dashoffset="-120" transform="rotate(-90 72 258)"/>
+    <text x="72" y="261" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="800" fill="#0f172a">Rp3,5jt</text>
+    <circle cx="124" cy="248" r="4" fill="#2563eb"/>
+    <text x="134" y="251" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#0f172a">Wajib 68% • Rp 2,4jt</text>
+    <circle cx="124" cy="268" r="4" fill="#f97316"/>
+    <text x="134" y="271" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#0f172a">Jajan 32% • Rp 1,1jt</text>
+
+    <!-- Daily Bar Chart + Tap-to-Inspect -->
+    <rect x="18" y="310" width="228" height="122" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="327" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Tren Harian (Tap-to-Inspect)</text>
+    <!-- Bars -->
+    <rect x="34" y="358" width="10" height="32" rx="2" fill="#2563eb"/>
+    <rect x="52" y="368" width="10" height="22" rx="2" fill="#f97316"/>
+    <rect x="70" y="346" width="10" height="44" rx="2" fill="#2563eb"/>
+    <rect x="88" y="362" width="10" height="28" rx="2" fill="#f97316"/>
+    <rect x="104" y="336" width="16" height="56" rx="4" fill="#dbeafe"/>
+    <rect x="107" y="340" width="10" height="50" rx="2" fill="#2563eb"/>
+    <rect x="107" y="340" width="10" height="18" rx="2" fill="#f97316"/>
+    <rect x="128" y="364" width="10" height="26" rx="2" fill="#2563eb"/>
+    <rect x="146" y="352" width="10" height="38" rx="2" fill="#f97316"/>
+    <rect x="164" y="370" width="10" height="20" rx="2" fill="#2563eb"/>
+    <rect x="182" y="356" width="10" height="34" rx="2" fill="#2563eb"/>
+    <rect x="200" y="366" width="10" height="24" rx="2" fill="#f97316"/>
+    <rect x="28" y="398" width="208" height="24" rx="8" fill="#dbeafe"/>
+    <text x="36" y="413" font-family="Segoe UI, Arial, sans-serif" font-size="7.8" font-weight="700" fill="#1d4ed8">7 Des: Total Rp 145rb (Wajib 100rb • Jajan 45rb)</text>
+
+    <!-- Bottom Nav -->
+    <rect x="8" y="444" width="248" height="44" rx="0" fill="#ffffff"/>
+    <text x="20" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Ringkas</text>
+    <text x="66" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Transaksi</text>
+    <text x="118" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#2563eb">Report</text>
+    <text x="160" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Rencana</text>
+    <text x="206" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Pinjaman</text>
+  </g>
+
+  <!-- ==================== PHONE 3: TARGET TABUNGAN & SIMULASI ==================== -->
+  <g transform="translate(648, 32)" filter="url(#shadow)">
+    <rect width="264" height="476" rx="30" fill="#0f172a"/>
+    <rect x="8" y="8" width="248" height="460" rx="24" fill="#f1f5f9"/>
+
+    <!-- Subtabs -->
+    <rect x="18" y="22" width="228" height="28" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="21" y="25" width="74" height="22" rx="8" fill="#2563eb"/>
+    <text x="44" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" font-weight="700" fill="#ffffff">Target</text>
+    <text x="118" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#64748b">Wajib</text>
+    <text x="182" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#64748b">Simulasi</text>
+
+    <!-- Goal Card 1 + Simulator -->
+    <rect x="18" y="60" width="228" height="178" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="80" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#0f172a">Dana Darurat</text>
+    <text x="28" y="93" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Rencana Rp 1.000.000 / bln</text>
+    <rect x="28" y="102" width="208" height="8" rx="4" fill="#e2e8f0"/>
+    <rect x="28" y="102" width="84" height="8" rx="4" fill="#2563eb"/>
+    <text x="28" y="122" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#0f172a">Terkumpul Rp 4.000.000 (40%)</text>
+    <text x="174" y="122" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Target Rp 10jt</text>
+
+    <rect x="28" y="132" width="208" height="96" rx="10" fill="#f8fafc" stroke="#2563eb" stroke-dasharray="4 3"/>
+    <text x="36" y="148" font-family="Segoe UI, Arial, sans-serif" font-size="8.5" font-weight="700" fill="#0f172a">Simulasi Kecepatan Nabung</text>
+    <line x1="38" y1="162" x2="224" y2="162" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/>
+    <line x1="38" y1="162" x2="148" y2="162" stroke="#2563eb" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="148" cy="162" r="6" fill="#2563eb"/>
+    <rect x="36" y="174" width="192" height="44" rx="8" fill="#dbeafe"/>
+    <text x="44" y="189" font-family="Segoe UI, Arial, sans-serif" font-size="7.8" fill="#1d4ed8">Nabung Rp 1.500.000 / bulan:</text>
+    <text x="44" y="202" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#1d4ed8">Tercapai dalam 4 bulan (Apr 2027)</text>
+    <text x="44" y="213" font-family="Segoe UI, Arial, sans-serif" font-size="7.2" fill="#1d4ed8">2 bulan lebih cepat dari rencana!</text>
+
+    <!-- Goal Card 2 -->
+    <rect x="18" y="248" width="228" height="84" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="268" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#0f172a">Beli Laptop Baru</text>
+    <text x="28" y="281" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Estimasi: 6 bulan (Jun 2027)</text>
+    <rect x="28" y="290" width="208" height="8" rx="4" fill="#e2e8f0"/>
+    <rect x="28" y="290" width="128" height="8" rx="4" fill="#10b981"/>
+    <text x="28" y="312" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#0f172a">Rp 9.000.000 / Rp 15.000.000 (60%)</text>
+
+    <!-- Pinjaman Preview Card -->
+    <rect x="18" y="342" width="228" height="72" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="28" y="360" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Pinjaman (Carry-Over)</text>
+    <rect x="28" y="368" width="100" height="36" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="36" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#64748b">Sisa Utang</text>
+    <text x="36" y="396" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#e11d48">Rp 500.000</text>
+    <rect x="136" y="368" width="100" height="36" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="144" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="7.5" fill="#64748b">Sisa Piutang</text>
+    <text x="144" y="396" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#059669">Rp 750.000</text>
+
+    <!-- Bottom Nav -->
+    <rect x="8" y="424" width="248" height="44" rx="0" fill="#ffffff"/>
+    <text x="20" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Ringkas</text>
+    <text x="66" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Transaksi</text>
+    <text x="118" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Report</text>
+    <text x="160" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" font-weight="700" fill="#2563eb">Rencana</text>
+    <text x="206" y="450" font-family="Segoe UI, Arial, sans-serif" font-size="8" fill="#64748b">Pinjaman</text>
+  </g>
+</svg>
