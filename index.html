@@ -359,6 +359,98 @@
     </div>
   </div>
 
+  <!-- Modal: Tambah / Edit Utang & Piutang -->
+  <div id="modal-debt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-debt-title">
+    <div class="modal-sheet tall">
+      <div class="modal-header">
+        <h2 id="modal-debt-title">Catat Utang / Piutang</h2>
+        <button class="close-btn" data-close="modal-debt" aria-label="Tutup">✕</button>
+      </div>
+      <form id="form-debt" class="modal-body">
+        <input type="hidden" id="debt-id" />
+
+        <div class="segmented" id="debt-kind-switch">
+          <button type="button" class="seg-btn active" data-dkind="utang">Utang (Saya Pinjam)</button>
+          <button type="button" class="seg-btn" data-dkind="piutang">Piutang (Orang Pinjam)</button>
+        </div>
+
+        <div class="field">
+          <label for="debt-person">Nama Pihak / Keterangan</label>
+          <input type="text" id="debt-person" maxlength="60" placeholder="Misal: Budi, Bank, Cicilan HP" required />
+        </div>
+
+        <div class="field">
+          <label for="debt-total">Total Nominal (Rp)</label>
+          <input type="text" id="debt-total" inputmode="numeric" autocomplete="off" data-money="true" placeholder="Contoh: 1.500.000" required />
+        </div>
+
+        <div class="date-range-row" style="margin-top:0;">
+          <div class="field">
+            <label for="debt-date">Tanggal Mulai</label>
+            <input type="date" id="debt-date" required />
+          </div>
+          <div class="field">
+            <label for="debt-due">Jatuh Tempo (opsional)</label>
+            <input type="date" id="debt-due" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="debt-note">Catatan (opsional)</label>
+          <input type="text" id="debt-note" maxlength="100" placeholder="Misal: Pinjam untuk servis, cicilan 6x..." />
+        </div>
+
+        <label id="debt-init-tx-wrap" class="checkbox-row">
+          <input type="checkbox" id="debt-init-tx" />
+          <span id="debt-init-tx-label">Catat juga dana ini masuk ke Saldo (Pemasukan) bulan ini</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-delete-debt" class="btn danger hidden">Hapus</button>
+          <button type="submit" class="btn primary flex-1">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Bayar Utang / Terima Piutang -->
+  <div id="modal-debt-pay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-debt-pay-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-debt-pay-title">Bayar Cicilan</h2>
+        <button class="close-btn" data-close="modal-debt-pay" aria-label="Tutup">✕</button>
+      </div>
+      <form id="form-debt-pay" class="modal-body">
+        <input type="hidden" id="debt-pay-id" />
+        <div id="debt-pay-info" class="hint"></div>
+        <div class="field">
+          <label for="debt-pay-amount">Nominal Pembayaran (Rp)</label>
+          <input type="text" id="debt-pay-amount" inputmode="numeric" autocomplete="off" data-money="true" placeholder="Contoh: 500.000" required />
+          <div class="quick-amounts" id="debt-pay-quicks">
+            <button type="button" class="chip-btn" data-dpct="25">25%</button>
+            <button type="button" class="chip-btn" data-dpct="50">50%</button>
+            <button type="button" class="chip-btn" data-dpct="100">Lunas</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="debt-pay-date">Tanggal Bayar</label>
+          <input type="date" id="debt-pay-date" required />
+        </div>
+        <div class="field">
+          <label for="debt-pay-note">Catatan (opsional)</label>
+          <input type="text" id="debt-pay-note" maxlength="80" placeholder="Misal: Cicilan 1, transfer BCA..." />
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="debt-pay-record-tx" checked />
+          <span id="debt-pay-record-label">Catat juga ke transaksi bulan ini (mempengaruhi saldo)</span>
+        </label>
+        <div class="modal-actions">
+          <button type="submit" class="btn primary flex-1">Simpan Pembayaran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal: Atur Limit Budget per Kategori -->
   <div id="modal-budgets" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-budgets-title">
     <div class="modal-sheet tall">

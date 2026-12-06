@@ -1,6 +1,6 @@
 // IndexedDB Storage Layer — 100% Offline Local Storage
 const DB_NAME = 'dompetku_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export const DEFAULT_SETTINGS = {
   key: 'app',
@@ -100,6 +100,10 @@ export function openDB() {
       if (!db.objectStoreNames.contains('plans')) {
         const planStore = db.createObjectStore('plans', { keyPath: 'id' });
         planStore.createIndex('date', 'date', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('debts')) {
+        db.createObjectStore('debts', { keyPath: 'id' });
       }
     };
 
@@ -309,20 +313,21 @@ export function generateId(prefix = 'id') {
 }
 
 export async function exportBackup() {
-  const [transactions, categories, bills, goals, plans, settings] = await Promise.all([
+  const [transactions, categories, bills, goals, plans, debts, settings] = await Promise.all([
     getAll('transactions'),
     getAll('categories'),
     getAll('bills'),
     getAll('goals'),
     getAll('plans'),
+    getAll('debts'),
     getSettings()
   ]);
 
   return {
     app: 'DompetKu-PWA',
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
-    data: { transactions, categories, bills, goals, plans, settings }
+    data: { transactions, categories, bills, goals, plans, debts, settings }
   };
 }
 
@@ -332,7 +337,7 @@ export async function importBackup(payload) {
   }
 
   const db = await openDB();
-  const stores = ['transactions', 'categories', 'bills', 'goals', 'plans', 'settings'];
+  const stores = ['transactions', 'categories', 'bills', 'goals', 'plans', 'debts', 'settings'];
   const tx = db.transaction(stores, 'readwrite');
 
   stores.forEach((name) => tx.objectStore(name).clear());
@@ -343,6 +348,7 @@ export async function importBackup(payload) {
     bills = [],
     goals = [],
     plans = [],
+    debts = [],
     settings
   } = payload.data;
 
@@ -352,6 +358,7 @@ export async function importBackup(payload) {
   bills.forEach((item) => tx.objectStore('bills').put(item));
   goals.forEach((item) => tx.objectStore('goals').put(item));
   plans.forEach((item) => tx.objectStore('plans').put(item));
+  debts.forEach((item) => tx.objectStore('debts').put(item));
   tx.objectStore('settings').put({ ...DEFAULT_SETTINGS, ...(settings || {}), key: 'app' });
 
   await txDone(tx);
@@ -359,7 +366,7 @@ export async function importBackup(payload) {
 
 export async function resetAllData() {
   const db = await openDB();
-  const stores = ['transactions', 'categories', 'bills', 'goals', 'plans', 'settings'];
+  const stores = ['transactions', 'categories', 'bills', 'goals', 'plans', 'debts', 'settings'];
   const tx = db.transaction(stores, 'readwrite');
   stores.forEach((name) => tx.objectStore(name).clear());
   DEFAULT_CATEGORIES.forEach((c) => tx.objectStore('categories').put(c));

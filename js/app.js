@@ -38,10 +38,12 @@ const state = {
   bills: [],
   goals: [],
   plans: [],
+  debts: [],
   settings: null,
   txFilter: 'all', // all | wajib | jajan | tabungan | income
   txSearch: '',
   reportFilter: 'all', // all | wajib | jajan
+  debtFilter: 'active', // active | utang | piutang | paid
   reportPreset: 'month', // 'today' | '7days' | 'month' | 'custom'
   reportStartDate: '',
   reportEndDate: '',
@@ -127,12 +129,13 @@ function updateOnlineBadge() {
 }
 
 async function loadAllData() {
-  const [transactions, categories, bills, goals, plans, settings] = await Promise.all([
+  const [transactions, categories, bills, goals, plans, debts, settings] = await Promise.all([
     getAll('transactions'),
     getAll('categories'),
     getAll('bills'),
     getAll('goals'),
     getAll('plans'),
+    getAll('debts'),
     getSettings()
   ]);
   state.transactions = transactions;
@@ -140,6 +143,7 @@ async function loadAllData() {
   state.bills = bills;
   state.goals = goals;
   state.plans = plans;
+  state.debts = debts;
   state.settings = settings;
   if (!state.periodKey) {
     state.periodKey = getCurrentPeriodKey(settings.cycleStartDay);
@@ -307,6 +311,16 @@ function renderDashboard(s) {
   const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
   const recentTx = s.transactions.slice(0, 5);
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  const activeDebts = state.debts.filter(
+    (d) => (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0) > 0
+  );
+  const totalSisaUtang = activeDebts
+    .filter((d) => d.kind === 'utang')
+    .reduce((sum, d) => sum + Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), 0);
+  const totalSisaPiutang = activeDebts
+    .filter((d) => d.kind === 'piutang')
+    .reduce((sum, d) => sum + Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), 0);
 
   el.innerHTML = `
     <!-- Hero Total Saldo Sekarang + Simulasi Plan -->
@@ -487,6 +501,32 @@ function renderDashboard(s) {
         : ''
     }
 
+    <!-- Utang & Piutang Aktif (Carry-Over) -->
+    ${
+      activeDebts.length > 0
+        ? `
+      <div class="card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="card-title inline-icon-text">${icon('creditCard', 16)} Utang & Piutang Aktif</h2>
+            <p class="hint">Carry-over otomatis ke bulan berikutnya sampai lunas.</p>
+          </div>
+          <button class="btn sm" id="btn-goto-debts">Kelola</button>
+        </div>
+        <div class="summary-grid two-col" style="margin-bottom:0;">
+          <div class="stat-box">
+            <span class="stat-label">Sisa Utang</span>
+            <span class="stat-val ${totalSisaUtang > 0 ? 'danger' : ''}">${formatIDR(totalSisaUtang)}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Sisa Piutang</span>
+            <span class="stat-val ${totalSisaPiutang > 0 ? 'income' : ''}">${formatIDR(totalSisaPiutang)}</span>
+          </div>
+        </div>
+      </div>`
+        : ''
+    }
+
     <!-- Savings Goals Preview -->
     ${
       state.goals.length > 0
@@ -586,6 +626,10 @@ function renderDashboard(s) {
   });
   $('#btn-goto-bills')?.addEventListener('click', () => {
     state.planTab = 'bills';
+    switchView('plan');
+  });
+  $('#btn-goto-debts')?.addEventListener('click', () => {
+    state.planTab = 'debts';
     switchView('plan');
   });
   $('#btn-goto-goals')?.addEventListener('click', () => {
@@ -1090,14 +1134,15 @@ function renderReport(s) {
 }
 
 // ==========================================
-// VIEW 4: RENCANA (Target Tabungan & Tagihan Rutin)
+// VIEW 4: RENCANA (Target, Template Wajib, Utang & Piutang)
 // ==========================================
 function renderPlan(s) {
   const el = $('#view-plan');
   el.innerHTML = `
-    <div class="segmented" style="margin-bottom:12px;">
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="goals">${icon('target', 15)} Target Tabungan</button>
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="bills">${icon('calendar', 15)} Template Wajib</button>
+    <div class="segmented three-col" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="goals">${icon('target', 14)} Target</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="bills">${icon('calendar', 14)} Wajib</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="debts">${icon('creditCard', 14)} Utang</button>
     </div>
     <div id="plan-subview"></div>
   `;
@@ -1111,9 +1156,151 @@ function renderPlan(s) {
 
   if (state.planTab === 'goals') {
     renderGoalsSection($('#plan-subview'));
+  } else if (state.planTab === 'debts') {
+    renderDebtsSection($('#plan-subview'));
   } else {
     renderBillsSection($('#plan-subview'), s);
   }
+}
+
+function renderDebtsSection(container) {
+  const withCalc = state.debts
+    .map((d) => {
+      const total = Math.max(0, Number(d.totalAmount) || 0);
+      const paid = Math.max(0, Number(d.paidAmount) || 0);
+      const remaining = Math.max(0, total - paid);
+      const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
+      const isPaid = total > 0 && remaining === 0;
+      return { ...d, total, paid, remaining, pct, isPaid };
+    })
+    .sort((a, b) => Number(a.isPaid) - Number(b.isPaid) || (b.createdAt || 0) - (a.createdAt || 0));
+
+  const totalUtang = withCalc
+    .filter((d) => d.kind === 'utang' && !d.isPaid)
+    .reduce((sum, d) => sum + d.remaining, 0);
+  const totalPiutang = withCalc
+    .filter((d) => d.kind === 'piutang' && !d.isPaid)
+    .reduce((sum, d) => sum + d.remaining, 0);
+
+  const filtered = withCalc.filter((d) => {
+    if (state.debtFilter === 'active') return !d.isPaid;
+    if (state.debtFilter === 'utang') return d.kind === 'utang' && !d.isPaid;
+    if (state.debtFilter === 'piutang') return d.kind === 'piutang' && !d.isPaid;
+    if (state.debtFilter === 'paid') return d.isPaid;
+    return true;
+  });
+
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('creditCard', 16)} Utang & Piutang (Carry-Over)</h2>
+          <p class="hint">Sisa utang & piutang otomatis terbawa ke setiap bulan sampai lunas.</p>
+        </div>
+        <button class="btn sm primary" id="btn-add-debt">+ Catat</button>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:0;">
+        <div class="stat-box">
+          <span class="stat-label">Total Sisa Utang</span>
+          <span class="stat-val ${totalUtang > 0 ? 'danger' : ''}">${formatIDR(totalUtang)}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Total Sisa Piutang</span>
+          <span class="stat-val ${totalPiutang > 0 ? 'income' : ''}">${formatIDR(totalPiutang)}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <button class="filter-chip ${state.debtFilter === 'active' ? 'active' : ''}" data-dfilter="active">Belum Lunas</button>
+      <button class="filter-chip ${state.debtFilter === 'utang' ? 'active' : ''}" data-dfilter="utang">Utang</button>
+      <button class="filter-chip ${state.debtFilter === 'piutang' ? 'active' : ''}" data-dfilter="piutang">Piutang</button>
+      <button class="filter-chip ${state.debtFilter === 'paid' ? 'active' : ''}" data-dfilter="paid">Lunas</button>
+    </div>
+
+    ${
+      filtered.length > 0
+        ? filtered
+            .map((d) => {
+              const isUtang = d.kind === 'utang';
+              const recentPays = (d.payments || []).slice(-3).reverse();
+              return `
+                <div class="goal-card ${d.isPaid ? 'achieved' : ''}">
+                  <div class="goal-head">
+                    <div class="goal-title-wrap">
+                      <div class="tx-icon ${isUtang ? 'jajan' : 'income'}">${icon(isUtang ? 'creditCard' : 'users', 19)}</div>
+                      <div>
+                        <div class="tx-name">${esc(d.person)}</div>
+                        <div class="tx-meta">
+                          <span class="badge ${isUtang ? 'danger' : 'income'}">${isUtang ? 'Utang' : 'Piutang'}</span>
+                          <span>Mulai ${formatDateID(d.date)}</span>
+                          ${d.dueDate ? `<span>• Tempo ${formatDateID(d.dueDate)}</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <button class="btn sm" data-edit-debt="${d.id}">Edit</button>
+                  </div>
+                  ${d.note ? `<div class="hint" style="margin-bottom:6px;">${esc(d.note)}</div>` : ''}
+                  <div class="goal-progress-track">
+                    <div class="goal-progress-fill" style="width:${d.pct}%;background:${isUtang ? 'var(--danger)' : 'var(--tabungan)'}"></div>
+                  </div>
+                  <div class="goal-amounts">
+                    <span>${isUtang ? 'Dibayar' : 'Diterima'} <strong>${formatIDR(d.paid)}</strong> (${d.pct}%)</span>
+                    <span>Total ${formatIDR(d.total)}</span>
+                  </div>
+                  <div class="goal-eta-row">
+                    <span>${d.isPaid ? 'Status: <strong>Lunas</strong>' : `Sisa (Carry-Over): <strong>${formatIDR(d.remaining)}</strong>`}</span>
+                    ${
+                      !d.isPaid
+                        ? `<button class="btn sm primary" data-pay-debt="${d.id}">${isUtang ? 'Bayar Cicilan' : 'Terima Bayaran'}</button>`
+                        : `<span class="badge income inline-icon-text">${icon('check', 12)} Lunas</span>`
+                    }
+                  </div>
+                  ${
+                    recentPays.length > 0
+                      ? `<div class="withdraw-log">
+                           <div class="hint" style="font-weight:700;">Riwayat Pembayaran Terakhir:</div>
+                           ${recentPays
+                             .map(
+                               (p) => `
+                               <div style="display:flex;justify-content:space-between;font-size:12px;">
+                                 <span>${formatDateID(p.date)}${p.note ? ` • ${esc(p.note)}` : ''}</span>
+                                 <strong>${formatIDR(p.amount)}</strong>
+                               </div>`
+                             )
+                             .join('')}
+                         </div>`
+                      : ''
+                  }
+                </div>`;
+            })
+            .join('')
+        : `<div class="card"><div class="empty-state">Belum ada catatan utang/piutang di filter ini.<br/>Klik <strong>+ Catat</strong> untuk mulai melacak utang atau piutang.</div></div>`
+    }
+  `;
+
+  $('#btn-add-debt')?.addEventListener('click', () => openDebtModal(null));
+
+  container.querySelectorAll('[data-dfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.debtFilter = btn.dataset.dfilter;
+      renderDebtsSection(container);
+    });
+  });
+
+  container.querySelectorAll('[data-edit-debt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const d = state.debts.find((x) => x.id === btn.dataset.editDebt);
+      if (d) openDebtModal(d);
+    });
+  });
+
+  container.querySelectorAll('[data-pay-debt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const d = state.debts.find((x) => x.id === btn.dataset.payDebt);
+      if (d) openDebtPayModal(d);
+    });
+  });
 }
 
 function renderGoalsSection(container) {
@@ -2068,6 +2255,60 @@ function openBudgetsModal() {
 }
 
 // ==========================================
+// MODAL: UTANG & PIUTANG + BAYAR CICILAN
+// ==========================================
+let currentDebtKind = 'utang';
+
+function setDebtKind(kind) {
+  currentDebtKind = kind === 'piutang' ? 'piutang' : 'utang';
+  $$('#debt-kind-switch .seg-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.dkind === currentDebtKind)
+  );
+  $('#debt-init-tx-label').textContent =
+    currentDebtKind === 'utang'
+      ? 'Catat juga uang pinjaman ini masuk ke Saldo (Pemasukan) bulan ini'
+      : 'Catat juga uang yang dipinjamkan ini mengurangi Saldo (Pengeluaran) bulan ini';
+}
+
+function openDebtModal(debt = null) {
+  $('#modal-debt-title').textContent = debt ? 'Edit Utang / Piutang' : 'Catat Utang / Piutang';
+  $('#debt-id').value = debt ? debt.id : '';
+  $('#debt-person').value = debt ? debt.person : '';
+  $('#debt-total').value = debt ? formatMoneyInput(debt.totalAmount) : '';
+  $('#debt-date').value = debt ? debt.date : toISODate(new Date());
+  $('#debt-due').value = debt ? debt.dueDate || '' : '';
+  $('#debt-note').value = debt ? debt.note || '' : '';
+  $('#debt-init-tx').checked = false;
+  $('#debt-init-tx-wrap').classList.toggle('hidden', Boolean(debt));
+  $('#btn-delete-debt').classList.toggle('hidden', !debt);
+
+  setDebtKind(debt ? debt.kind : 'utang');
+  openModalEl('modal-debt');
+  setTimeout(() => $('#debt-person').focus(), 50);
+}
+
+function openDebtPayModal(debt) {
+  const remaining = Math.max(0, (Number(debt.totalAmount) || 0) - (Number(debt.paidAmount) || 0));
+  const isUtang = debt.kind === 'utang';
+
+  $('#modal-debt-pay-title').textContent = isUtang
+    ? `Bayar Utang: ${debt.person}`
+    : `Terima Piutang: ${debt.person}`;
+  $('#debt-pay-id').value = debt.id;
+  $('#debt-pay-info').textContent = `Sisa saat ini: ${formatIDR(remaining)} (dari total ${formatIDR(debt.totalAmount)})`;
+  $('#debt-pay-amount').value = formatMoneyInput(remaining);
+  $('#debt-pay-date').value = toISODate(new Date());
+  $('#debt-pay-note').value = '';
+  $('#debt-pay-record-tx').checked = true;
+  $('#debt-pay-record-label').textContent = isUtang
+    ? 'Catat sebagai Pengeluaran Wajib bulan ini (mengurangi saldo)'
+    : 'Catat sebagai Pemasukan bulan ini (menambah saldo)';
+
+  openModalEl('modal-debt-pay');
+  setTimeout(() => $('#debt-pay-amount').focus(), 50);
+}
+
+// ==========================================
 // MODAL: SETTINGS & BACKUP
 // ==========================================
 function openSettingsModal() {
@@ -2770,6 +3011,149 @@ async function boot() {
     await loadAllData();
     closeModal('modal-plan');
     showToast('Plan dihapus');
+    renderAll();
+  });
+
+  // Utang & Piutang form events
+  $$('#debt-kind-switch .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setDebtKind(btn.dataset.dkind));
+  });
+
+  $('#form-debt').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#debt-id').value || generateId('debt');
+    const person = $('#debt-person').value.trim();
+    const totalAmount = parseMoneyInput($('#debt-total').value);
+    const dateVal = $('#debt-date').value;
+    const dueDate = $('#debt-due').value || '';
+    const note = $('#debt-note').value.trim();
+    if (!person || !totalAmount || totalAmount <= 0) return;
+
+    const existing = state.debts.find((d) => d.id === id);
+    await putOne('debts', {
+      id,
+      kind: currentDebtKind,
+      person,
+      totalAmount,
+      paidAmount: existing?.paidAmount || 0,
+      date: dateVal,
+      dueDate,
+      note,
+      payments: existing?.payments || [],
+      createdAt: existing?.createdAt || Date.now()
+    });
+
+    if (!existing && $('#debt-init-tx').checked) {
+      if (currentDebtKind === 'utang') {
+        await putOne('transactions', {
+          id: generateId('tx'),
+          type: 'income',
+          nature: 'income',
+          categoryId: 'cat_inc_other',
+          amount: totalAmount,
+          date: dateVal,
+          note: `Terima Utang: ${person}`,
+          createdAt: Date.now()
+        });
+      } else {
+        await putOne('transactions', {
+          id: generateId('tx'),
+          type: 'expense',
+          nature: 'wajib',
+          categoryId: 'cat_lainnya',
+          amount: totalAmount,
+          date: dateVal,
+          note: `Pinjamkan (Piutang): ${person}`,
+          createdAt: Date.now()
+        });
+      }
+    }
+
+    await loadAllData();
+    closeModal('modal-debt');
+    showToast(existing ? 'Catatan diperbarui' : `${currentDebtKind === 'utang' ? 'Utang' : 'Piutang'} dicatat`);
+    renderAll();
+  });
+
+  $('#btn-delete-debt').addEventListener('click', async () => {
+    const id = $('#debt-id').value;
+    if (!id) return;
+    await deleteOne('debts', id);
+    await loadAllData();
+    closeModal('modal-debt');
+    showToast('Catatan dihapus');
+    renderAll();
+  });
+
+  // Utang & Piutang Payment modal events
+  $$('#debt-pay-quicks [data-dpct]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const debt = state.debts.find((d) => d.id === $('#debt-pay-id').value);
+      if (!debt) return;
+      const remaining = Math.max(0, (Number(debt.totalAmount) || 0) - (Number(debt.paidAmount) || 0));
+      const pct = Number(btn.dataset.dpct) || 100;
+      const val = pct === 100 ? remaining : Math.round((remaining * pct) / 100);
+      $('#debt-pay-amount').value = formatMoneyInput(val);
+    });
+  });
+
+  $('#form-debt-pay').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const debtId = $('#debt-pay-id').value;
+    const debt = state.debts.find((d) => d.id === debtId);
+    const amount = parseMoneyInput($('#debt-pay-amount').value);
+    const payDate = $('#debt-pay-date').value;
+    const payNote = $('#debt-pay-note').value.trim();
+    if (!debt || !amount || amount <= 0) return;
+
+    let txId;
+    if ($('#debt-pay-record-tx').checked) {
+      txId = generateId('tx');
+      if (debt.kind === 'utang') {
+        await putOne('transactions', {
+          id: txId,
+          type: 'expense',
+          nature: 'wajib',
+          categoryId: 'cat_cicilan',
+          amount,
+          date: payDate,
+          note: `Bayar Utang: ${debt.person}${payNote ? ` (${payNote})` : ''}`,
+          createdAt: Date.now()
+        });
+      } else {
+        await putOne('transactions', {
+          id: txId,
+          type: 'income',
+          nature: 'income',
+          categoryId: 'cat_inc_other',
+          amount,
+          date: payDate,
+          note: `Terima Piutang: ${debt.person}${payNote ? ` (${payNote})` : ''}`,
+          createdAt: Date.now()
+        });
+      }
+    }
+
+    const nextPayments = [
+      ...(debt.payments || []),
+      { id: generateId('pay'), amount, date: payDate, note: payNote, txId }
+    ];
+    const nextPaid = (Number(debt.paidAmount) || 0) + amount;
+
+    await putOne('debts', {
+      ...debt,
+      paidAmount: nextPaid,
+      payments: nextPayments
+    });
+
+    await loadAllData();
+    closeModal('modal-debt-pay');
+    const isNowPaid = nextPaid >= (Number(debt.totalAmount) || 0);
+    showToast(
+      isNowPaid
+        ? `${debt.kind === 'utang' ? 'Utang' : 'Piutang'} "${debt.person}" sudah LUNAS!`
+        : `Pembayaran ${formatIDR(amount)} dicatat`
+    );
     renderAll();
   });
 }
