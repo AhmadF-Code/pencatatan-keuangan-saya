@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dompetku-pwa-v15';
+const CACHE_NAME = 'dompetku-pwa-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -16,7 +16,15 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        ASSETS.map((url) =>
+          fetch(new Request(url, { cache: 'no-cache' }))
+            .then((res) => (res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -34,12 +42,12 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first when online (always fresh updates), automatic cache fallback when offline
+// Network-first with HTTP cache revalidation when online, automatic cache fallback when offline
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
