@@ -56,8 +56,6 @@ html,
 body {
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -67,6 +65,11 @@ body {
   color: var(--text);
   line-height: 1.45;
   touch-action: manipulation;
+  overscroll-behavior-y: none;
+}
+
+body.modal-open {
+  overflow: hidden;
 }
 
 button,
@@ -78,12 +81,14 @@ button,
 
 .app-shell {
   max-width: 520px;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   margin: 0 auto;
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  overflow-x: clip;
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 540px) {
@@ -778,6 +783,7 @@ button,
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  overscroll-behavior: contain;
 }
 
 @keyframes sheetUp {
@@ -842,8 +848,11 @@ button,
 }
 
 .modal-body {
+  flex: 1;
+  min-height: 0;
   padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;

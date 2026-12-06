@@ -1147,7 +1147,7 @@ function openTxModal(tx = null) {
   populateTxCategories(currentTxType, currentTxNature, tx?.categoryId);
   updateTxTemplateVisibility();
 
-  $('#modal-tx').classList.remove('hidden');
+  openModalEl('modal-tx');
   setTimeout(() => $('#tx-amount').focus(), 50);
 }
 
@@ -1168,7 +1168,7 @@ function openBillModal(bill = null) {
     .join('');
   if (bill?.categoryId) $('#bill-category').value = bill.categoryId;
 
-  $('#modal-bill').classList.remove('hidden');
+  openModalEl('modal-bill');
 }
 
 // ==========================================
@@ -1224,7 +1224,7 @@ function openGoalModal(goal = null) {
   $('#btn-delete-goal').classList.toggle('hidden', !goal);
 
   updateGoalModalPreview();
-  $('#modal-goal').classList.remove('hidden');
+  openModalEl('modal-goal');
   setTimeout(() => $('#goal-name').focus(), 50);
 }
 
@@ -1255,7 +1255,7 @@ function openDepositModal(goal) {
   $('#deposit-record-tx').checked = true;
   $('#deposit-goal-info').textContent = `Terkumpul ${formatIDR(goal.savedAmount)} dari ${formatIDR(goal.targetAmount)}`;
   updateDepositPreview();
-  $('#modal-goal-deposit').classList.remove('hidden');
+  openModalEl('modal-goal-deposit');
   setTimeout(() => $('#deposit-amount').focus(), 50);
 }
 
@@ -1456,11 +1456,18 @@ function openSettingsModal() {
     renderAll();
   });
 
-  $('#modal-settings').classList.remove('hidden');
+  openModalEl('modal-settings');
+}
+
+function openModalEl(id) {
+  $(`#${id}`).classList.remove('hidden');
+  document.body.classList.add('modal-open');
 }
 
 function closeModal(id) {
   $(`#${id}`).classList.add('hidden');
+  const anyOpen = Array.from($$('.modal-backdrop')).some((m) => !m.classList.contains('hidden'));
+  if (!anyOpen) document.body.classList.remove('modal-open');
 }
 
 function downloadFile(content, filename, mimeType) {
@@ -1479,6 +1486,7 @@ function switchView(viewName) {
   state.view = viewName;
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
+  window.scrollTo(0, 0);
   renderAll();
 }
 
@@ -1539,7 +1547,7 @@ async function boot() {
   });
   $$('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.classList.add('hidden');
+      if (e.target === backdrop) closeModal(backdrop.id);
     });
   });
 
