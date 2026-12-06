@@ -23,7 +23,9 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_sedekah', name: 'Sedekah', icon: 'handHeart', group: 'wajib', color: '#0d9488' },
   { id: 'cat_makan', name: 'Makan Pokok', icon: 'utensils', group: 'wajib', color: '#2563eb' },
   { id: 'cat_kos', name: 'Kos / Cicilan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
-  { id: 'cat_tagihan', name: 'Listrik / Air / WiFi', icon: 'zap', group: 'wajib', color: '#0284c7' },
+  { id: 'cat_tagihan', name: 'Listrik', icon: 'zap', group: 'wajib', color: '#0284c7' },
+  { id: 'cat_air', name: 'Air', icon: 'droplet', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_internet', name: 'Internet / WiFi', icon: 'wifi', group: 'wajib', color: '#2563eb' },
   { id: 'cat_bensin', name: 'Bensin', icon: 'fuel', group: 'wajib', color: '#0ea5e9' },
   { id: 'cat_pulsa', name: 'Pulsa / Kuota', icon: 'smartphone', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_transport', name: 'Transportasi', icon: 'car', group: 'wajib', color: '#3b82f6' },
@@ -116,7 +118,13 @@ export async function initDB() {
   // Seed settings & migrate new default categories for existing users
   let settings = await getOne('settings', 'app');
   if (!settings) {
-    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true, seededCatExtra1: true, seededCatPendidikan: true };
+    settings = {
+      ...DEFAULT_SETTINGS,
+      seededCatIstri: true,
+      seededCatExtra1: true,
+      seededCatPendidikan: true,
+      seededSplitUtilities: true
+    };
     await putOne('settings', settings);
   } else {
     let settingsChanged = false;
@@ -163,6 +171,41 @@ export async function initDB() {
         });
       }
       settings.seededCatPendidikan = true;
+      settingsChanged = true;
+    }
+
+    if (!settings.seededSplitUtilities) {
+      const oldUtil = existingCats.find((c) => c.id === 'cat_tagihan');
+      if (oldUtil) {
+        await putOne('categories', { ...oldUtil, name: 'Listrik', icon: 'zap' });
+      } else {
+        await putOne('categories', {
+          id: 'cat_tagihan',
+          name: 'Listrik',
+          icon: 'zap',
+          group: 'wajib',
+          color: '#0284c7'
+        });
+      }
+      if (!catIds.has('cat_air')) {
+        await putOne('categories', {
+          id: 'cat_air',
+          name: 'Air',
+          icon: 'droplet',
+          group: 'wajib',
+          color: '#0ea5e9'
+        });
+      }
+      if (!catIds.has('cat_internet')) {
+        await putOne('categories', {
+          id: 'cat_internet',
+          name: 'Internet / WiFi',
+          icon: 'wifi',
+          group: 'wajib',
+          color: '#2563eb'
+        });
+      }
+      settings.seededSplitUtilities = true;
       settingsChanged = true;
     }
 
