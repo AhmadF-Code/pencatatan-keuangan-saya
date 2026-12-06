@@ -8,6 +8,8 @@ export const DEFAULT_SETTINGS = {
   manualJajanBudget: 0,
   savingsTarget: 0,
   cycleStartDay: 1,
+  carryOverEnabled: true,
+  categoryBudgets: {},
   theme: 'light'
 };
 
@@ -17,28 +19,43 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_bonus', name: 'Bonus / Freelance', icon: 'trendingUp', group: 'income', color: '#10b981' },
   { id: 'cat_inc_other', name: 'Pemasukan Lain', icon: 'coins', group: 'income', color: '#14b8a6' },
 
-  // Wajib (Needs)
+  // Wajib (Needs) — dipisah agar tracking akurat
   { id: 'cat_istri', name: 'Bulanan Istri', icon: 'heart', group: 'wajib', color: '#2563eb' },
   { id: 'cat_ortu', name: 'Kasih Orang Tua', icon: 'users', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_kebutuhan_anak', name: 'Kebutuhan Anak / Keluarga', icon: 'users', group: 'wajib', color: '#2563eb' },
   { id: 'cat_sedekah', name: 'Sedekah', icon: 'handHeart', group: 'wajib', color: '#0d9488' },
   { id: 'cat_makan', name: 'Makan Pokok', icon: 'utensils', group: 'wajib', color: '#2563eb' },
-  { id: 'cat_kos', name: 'Kos / Cicilan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_bulanan', name: 'Belanja Bulanan / Dapur', icon: 'shoppingCart', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_kos', name: 'Kos / Kontrakan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_cicilan', name: 'Cicilan / KPR', icon: 'creditCard', group: 'wajib', color: '#1e40af' },
   { id: 'cat_tagihan', name: 'Listrik', icon: 'zap', group: 'wajib', color: '#0284c7' },
   { id: 'cat_air', name: 'Air', icon: 'droplet', group: 'wajib', color: '#0ea5e9' },
   { id: 'cat_internet', name: 'Internet / WiFi', icon: 'wifi', group: 'wajib', color: '#2563eb' },
+  { id: 'cat_pulsa', name: 'Pulsa', icon: 'smartphone', group: 'wajib', color: '#3b82f6' },
+  { id: 'cat_kuota', name: 'Kuota Data', icon: 'wifi', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_bensin', name: 'Bensin', icon: 'fuel', group: 'wajib', color: '#0ea5e9' },
-  { id: 'cat_pulsa', name: 'Pulsa / Kuota', icon: 'smartphone', group: 'wajib', color: '#3b82f6' },
-  { id: 'cat_transport', name: 'Transportasi', icon: 'car', group: 'wajib', color: '#3b82f6' },
-  { id: 'cat_bulanan', name: 'Belanja Bulanan', icon: 'shoppingCart', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_parkir_tol', name: 'Parkir & Tol', icon: 'car', group: 'wajib', color: '#3b82f6' },
+  { id: 'cat_transport', name: 'Transportasi Umum / Ojol', icon: 'car', group: 'wajib', color: '#3b82f6' },
+  { id: 'cat_servis', name: 'Servis Kendaraan', icon: 'wrench', group: 'wajib', color: '#475569' },
   { id: 'cat_pendidikan', name: 'Pendidikan', icon: 'graduationCap', group: 'wajib', color: '#4f46e5' },
-  { id: 'cat_kesehatan', name: 'Kesehatan', icon: 'heartPulse', group: 'wajib', color: '#6366f1' },
+  { id: 'cat_kesehatan', name: 'Kesehatan / Obat', icon: 'heartPulse', group: 'wajib', color: '#6366f1' },
+  { id: 'cat_asuransi', name: 'BPJS / Asuransi', icon: 'shield', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_laundry', name: 'Laundry / Kebersihan', icon: 'sparkles', group: 'wajib', color: '#0284c7' },
 
-  // Jajan (Wants)
-  { id: 'cat_kopi', name: 'Kopi & Cemilan', icon: 'coffee', group: 'jajan', color: '#f97316' },
-  { id: 'cat_nongkrong', name: 'Nongkrong / Makan Luar', icon: 'utensils', group: 'jajan', color: '#ea580c' },
-  { id: 'cat_belanja', name: 'Belanja / Checkout', icon: 'shoppingBag', group: 'jajan', color: '#ec4899' },
-  { id: 'cat_hiburan', name: 'Hiburan / Langganan', icon: 'film', group: 'jajan', color: '#a855f7' },
-  { id: 'cat_hobi', name: 'Hobi & Lainnya', icon: 'gamepad', group: 'jajan', color: '#f59e0b' },
+  // Jajan (Wants) — dipisah agar jelas bocornya di mana
+  { id: 'cat_kopi', name: 'Kopi / Minuman', icon: 'coffee', group: 'jajan', color: '#f97316' },
+  { id: 'cat_cemilan', name: 'Cemilan / Jajan Ringan', icon: 'utensils', group: 'jajan', color: '#fb923c' },
+  { id: 'cat_makan_luar', name: 'Makan di Luar / Pesan Antar', icon: 'utensils', group: 'jajan', color: '#ea580c' },
+  { id: 'cat_nongkrong', name: 'Nongkrong', icon: 'coffee', group: 'jajan', color: '#ea580c' },
+  { id: 'cat_belanja', name: 'Belanja Online (Checkout)', icon: 'shoppingBag', group: 'jajan', color: '#ec4899' },
+  { id: 'cat_pakaian', name: 'Pakaian / Fashion', icon: 'shirt', group: 'jajan', color: '#db2777' },
+  { id: 'cat_skincare', name: 'Perawatan Diri / Barbershop', icon: 'sparkles', group: 'jajan', color: '#d946ef' },
+  { id: 'cat_hiburan', name: 'Hiburan / Bioskop', icon: 'film', group: 'jajan', color: '#a855f7' },
+  { id: 'cat_langganan', name: 'Langganan (Netflix/Spotify)', icon: 'tv', group: 'jajan', color: '#9333ea' },
+  { id: 'cat_hobi', name: 'Hobi', icon: 'gamepad', group: 'jajan', color: '#f59e0b' },
+  { id: 'cat_kado', name: 'Kado / Kondangan / Traktir', icon: 'gift', group: 'jajan', color: '#f43f5e' },
+  { id: 'cat_liburan', name: 'Jalan-jalan / Wisata', icon: 'plane', group: 'jajan', color: '#0ea5e9' },
+  { id: 'cat_lainnya', name: 'Pengeluaran Lainnya', icon: 'tag', group: 'jajan', color: '#64748b' },
 
   // Tabungan / Investasi
   { id: 'cat_tabungan', name: 'Tabungan', icon: 'piggyBank', group: 'tabungan', color: '#059669' },
@@ -128,7 +145,8 @@ export async function initDB() {
       seededCatIstri: true,
       seededCatExtra1: true,
       seededCatPendidikan: true,
-      seededSplitUtilities: true
+      seededSplitUtilities: true,
+      seededSplitCatsV2: true
     };
     await putOne('settings', settings);
   } else {
@@ -211,6 +229,33 @@ export async function initDB() {
         });
       }
       settings.seededSplitUtilities = true;
+      settingsChanged = true;
+    }
+
+    if (!settings.seededSplitCatsV2) {
+      const renameMap = {
+        cat_kos: { name: 'Kos / Kontrakan', icon: 'home' },
+        cat_pulsa: { name: 'Pulsa', icon: 'smartphone' },
+        cat_transport: { name: 'Transportasi Umum / Ojol', icon: 'car' },
+        cat_bulanan: { name: 'Belanja Bulanan / Dapur', icon: 'shoppingCart' },
+        cat_kesehatan: { name: 'Kesehatan / Obat', icon: 'heartPulse' },
+        cat_kopi: { name: 'Kopi / Minuman', icon: 'coffee' },
+        cat_nongkrong: { name: 'Nongkrong', icon: 'coffee' },
+        cat_belanja: { name: 'Belanja Online (Checkout)', icon: 'shoppingBag' },
+        cat_hiburan: { name: 'Hiburan / Bioskop', icon: 'film' },
+        cat_hobi: { name: 'Hobi', icon: 'gamepad' }
+      };
+      for (const cat of existingCats) {
+        if (renameMap[cat.id]) {
+          await putOne('categories', { ...cat, ...renameMap[cat.id] });
+        }
+      }
+      for (const defCat of DEFAULT_CATEGORIES) {
+        if (!catIds.has(defCat.id)) {
+          await putOne('categories', defCat);
+        }
+      }
+      settings.seededSplitCatsV2 = true;
       settingsChanged = true;
     }
 

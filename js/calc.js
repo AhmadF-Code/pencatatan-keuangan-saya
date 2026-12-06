@@ -196,6 +196,28 @@ export function calculatePeriodSummary({
   const effectiveTabungan = totalTabungan - totalTarikTabungan - deficitAmount; // withdrawals & deficit reduce savings
   const cashflow = totalIncome + totalTarikTabungan - totalOutflow;
 
+  // Carry-Over Saldo (all transactions strictly before this period) & Total Akumulasi Tabungan (up to end of this period)
+  let carryOverSaldo = 0;
+  let totalAccumulatedSavings = 0;
+  for (const tx of transactions) {
+    const amt = Number(tx.amount) || 0;
+    const isWithdraw = tx.type === 'saving_withdraw';
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+
+    if (tx.date < range.startISO) {
+      if (tx.type === 'income' || isWithdraw) carryOverSaldo += amt;
+      else carryOverSaldo -= amt;
+    }
+
+    if (tx.date <= range.endISO) {
+      if (isSaving) totalAccumulatedSavings += amt;
+      else if (isWithdraw) totalAccumulatedSavings -= amt;
+    }
+  }
+
+  const carryOverEnabled = settings.carryOverEnabled !== false;
+  const totalSaldoSekarang = carryOverEnabled ? carryOverSaldo + cashflow : cashflow;
+
   // Sisa Boleh Jajan calculation (Switchable Auto vs Manual)
   const budgetMode = settings.budgetMode === 'manual' ? 'manual' : 'auto';
   const savingsTarget = Number(settings.savingsTarget) || 0;
@@ -291,8 +313,43 @@ export function calculatePeriodSummary({
     .filter((p) => p.type === 'income')
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const plannedNet = plannedIncome - plannedExpense;
-  const projectedSaldo = cashflow + plannedNet;
+  const projectedSaldo = totalSaldoSekarang + plannedNet;
   const planSufficient = projectedSaldo >= 0;
+
+  // Per-Category Budget Status (Limit Budget per Kategori)
+  const categoryBudgets = settings.categoryBudgets || {};
+  const spentByCatId = new Map();
+  for (const tx of periodTx) {
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+    if (tx.type === 'expense' && !isSaving) {
+      spentByCatId.set(tx.categoryId, (spentByCatId.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+    }
+  }
+
+  const budgetStatus = Object.entries(categoryBudgets)
+    .filter(([, limit]) => Number(limit) > 0)
+    .map(([categoryId, limit]) => {
+      const cat = catMap.get(categoryId) || { id: categoryId, name: 'Lainnya', icon: 'tag', group: 'jajan' };
+      const lim = Number(limit);
+      const spent = spentByCatId.get(categoryId) || 0;
+      const remaining = lim - spent;
+      const pct = Math.round((spent / lim) * 100);
+      const status = spent > lim ? 'over' : pct >= 80 ? 'warning' : 'ok';
+      return {
+        categoryId,
+        name: cat.name,
+        icon: cat.icon,
+        nature: cat.group,
+        limit: lim,
+        spent,
+        remaining,
+        pct,
+        status
+      };
+    })
+    .sort((a, b) => b.pct - a.pct);
+
+  const overBudgetCount = budgetStatus.filter((b) => b.status === 'over').length;
 
   // Ratios
   const wajibRatio = totalExpense > 0 ? Math.round((totalWajib / totalExpense) * 100) : 0;
@@ -317,6 +374,12 @@ export function calculatePeriodSummary({
     effectiveTabungan,
     reservedSavings,
     cashflow,
+    carryOverEnabled,
+    carryOverSaldo,
+    totalSaldoSekarang,
+    totalAccumulatedSavings,
+    budgetStatus,
+    overBudgetCount,
     upcomingPlans,
     plannedExpense,
     plannedIncome,

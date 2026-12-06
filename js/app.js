@@ -248,7 +248,7 @@ function renderDashboard(s) {
   const el = $('#view-dashboard');
   const hasPlans = s.upcomingPlans.length > 0;
   const heroClass =
-    s.cashflow < 0 || (hasPlans && !s.planSufficient)
+    s.totalSaldoSekarang < 0 || (hasPlans && !s.planSufficient)
       ? 'status-over'
       : '';
 
@@ -283,16 +283,17 @@ function renderDashboard(s) {
        </div>`;
 
   const manualBudgetHtml =
-    s.manualAllowance > 0
-      ? `<div class="hero-formula" style="justify-content:space-between;align-items:center;">
-           <span>Budget Jajan: <strong>${formatShortIDR(s.totalJajan)}</strong> / ${formatShortIDR(s.manualAllowance)}</span>
-           <span>Sisa: <strong>${formatIDR(s.manualAllowance - s.totalJajan)}</strong></span>
+    s.carryOverEnabled && s.carryOverSaldo !== 0
+      ? `<div class="hero-formula">
+           <span>Sisa bulan lalu: ${formatShortIDR(s.carryOverSaldo)}</span>
+           <span>Kas ${s.range.shortLabel}: ${s.cashflow >= 0 ? '+' : ''}${formatShortIDR(s.cashflow)}</span>
+           <span>Akumulasi Tabungan: ${formatShortIDR(s.totalAccumulatedSavings)}</span>
          </div>`
       : `<div class="hero-formula">
            <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
            ${s.totalTarikTabungan > 0 ? `<span>Tarik tabungan: +${formatShortIDR(s.totalTarikTabungan)}</span>` : ''}
            <span>Keluar: -${formatShortIDR(s.totalExpense)}</span>
-           ${s.totalTabungan > 0 ? `<span>Tabungan: -${formatShortIDR(s.totalTabungan)}</span>` : ''}
+           <span>Total Tabungan: ${formatShortIDR(s.totalAccumulatedSavings)}</span>
          </div>`;
 
   const todayISO = toISODate(new Date());
@@ -308,17 +309,17 @@ function renderDashboard(s) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
   el.innerHTML = `
-    <!-- Hero Saldo Sekarang + Simulasi Plan -->
+    <!-- Hero Total Saldo Sekarang + Simulasi Plan -->
     <div class="card hero-card ${heroClass}">
       <div class="hero-top">
-        <span class="hero-label">Saldo Sekarang (${s.range.shortLabel})</span>
+        <span class="hero-label">${s.carryOverEnabled ? 'Total Saldo Sekarang' : `Saldo ${s.range.shortLabel}`}</span>
         <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
           ${icon('calendar', 12)} + Plan
         </button>
       </div>
-      <div class="hero-amount">${formatIDR(s.cashflow)}</div>
+      <div class="hero-amount">${formatIDR(s.totalSaldoSekarang)}</div>
       <div class="hero-sub">
-        <span>Saldo nyata saat ini (belum dikurangi plan mendatang)</span>
+        <span>${s.carryOverEnabled ? 'Termasuk sisa saldo bulan lalu (belum dikurangi plan mendatang)' : 'Saldo nyata bulan ini (belum dikurangi plan mendatang)'}</span>
       </div>
       ${simBoxHtml}
       ${manualBudgetHtml}
@@ -338,23 +339,74 @@ function renderDashboard(s) {
         <span class="stat-val ${s.deficitAmount > 0 ? 'danger' : ''}">${formatIDR(s.totalExpense)}</span>
       </div>
       <div class="stat-box">
-        <span class="stat-label">Tabungan Bulan Ini</span>
-        <span class="stat-val ${s.effectiveTabungan < 0 ? 'danger' : 'tabungan'}">${formatIDR(s.effectiveTabungan)}</span>
-        ${
-          s.totalTarikTabungan > 0
-            ? `<span class="hint" style="color:var(--warning);">Ditarik -${formatShortIDR(s.totalTarikTabungan)}</span>`
-            : s.deficitAmount > 0
-              ? `<span class="hint" style="color:var(--danger);">Defisit -${formatShortIDR(s.deficitAmount)} kurangi tabungan</span>`
-              : s.totalTabunganTarget > 0
-                ? `<span class="hint">Ke Target: ${formatShortIDR(s.totalTabunganTarget)}</span>`
-                : ''
-        }
+        <span class="stat-label">Total Akumulasi Tabungan</span>
+        <span class="stat-val ${s.totalAccumulatedSavings < 0 ? 'danger' : 'tabungan'}">${formatIDR(s.totalAccumulatedSavings)}</span>
+        <span class="hint">
+          Bulan ini: ${s.effectiveTabungan >= 0 ? '+' : ''}${formatShortIDR(s.effectiveTabungan)}
+          ${s.totalTarikTabungan > 0 ? ` • Tarik -${formatShortIDR(s.totalTarikTabungan)}` : ''}
+        </span>
       </div>
       <div class="stat-box">
         <span class="stat-label">Pengeluaran Hari Ini</span>
         <span class="stat-val">${formatIDR(todaySummary.totalExpense)}</span>
         <button class="btn sm" id="btn-goto-today-report" style="margin-top:6px;width:100%;padding:5px 8px;font-size:11px;">Cek Range</button>
       </div>
+    </div>
+
+    <!-- Limit Budget per Kategori -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('gauge', 16)} Limit Budget Kategori</h2>
+          <p class="hint">
+            ${
+              s.budgetStatus.length > 0
+                ? s.overBudgetCount > 0
+                  ? `<span style="color:var(--danger);font-weight:600;">${s.overBudgetCount} kategori melewati batas (Miss)</span>`
+                  : `Semua ${s.budgetStatus.length} kategori masih dalam batas aman`
+                : 'Pasang batas bulanan per kategori agar tahu mana yang aman atau miss.'
+            }
+          </p>
+        </div>
+        <button class="btn sm" id="btn-open-budgets">${s.budgetStatus.length > 0 ? 'Atur' : '+ Set Limit'}</button>
+      </div>
+      ${
+        s.budgetStatus.length > 0
+          ? `<div class="breakdown-list">
+              ${s.budgetStatus
+                .slice(0, 5)
+                .map((b) => {
+                  const barColor =
+                    b.status === 'over'
+                      ? 'var(--danger)'
+                      : b.status === 'warning'
+                        ? 'var(--warning)'
+                        : 'var(--primary)';
+                  const badgeHtml =
+                    b.status === 'over'
+                      ? `<span class="badge danger">Miss +${formatShortIDR(Math.abs(b.remaining))}</span>`
+                      : b.status === 'warning'
+                        ? `<span class="badge warning">Mepet (${b.pct}%)</span>`
+                        : `<span class="badge income">Aman (${b.pct}%)</span>`;
+                  return `
+                    <div class="breakdown-row">
+                      <div class="breakdown-top">
+                        <span class="breakdown-name">${icon(b.icon, 15)} ${esc(b.name)}</span>
+                        ${badgeHtml}
+                      </div>
+                      <div class="breakdown-bar-track">
+                        <div class="breakdown-bar-fill" style="width:${Math.min(100, b.pct)}%;background:${barColor}"></div>
+                      </div>
+                      <div class="goal-amounts">
+                        <span>Terpakai <strong>${formatIDR(b.spent)}</strong></span>
+                        <span>Limit ${formatIDR(b.limit)}</span>
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>`
+          : ''
+      }
     </div>
 
     <!-- Plan Terjadwal Mendatang (Langsung di Halaman Awal) -->
@@ -516,6 +568,7 @@ function renderDashboard(s) {
   $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-hero-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
+  $('#btn-open-budgets')?.addEventListener('click', openBudgetsModal);
   el.querySelectorAll('.plan-item').forEach((node) => {
     node.addEventListener('click', () => {
       const p = state.plans.find((x) => x.id === node.dataset.planId);
@@ -917,9 +970,17 @@ function renderReport(s) {
             : ''
         }
         <div class="donut-legend-row" style="padding-top:8px;border-top:1px solid var(--border);">
-          <strong>Tabungan Bersih</strong>
+          <strong>Tabungan Bersih Periode Ini</strong>
           <strong style="color:${r.effectiveTabungan < 0 ? 'var(--danger)' : 'var(--tabungan)'};">${formatIDR(r.effectiveTabungan)}</strong>
         </div>
+        ${
+          isMonthMode
+            ? `<div class="donut-legend-row">
+                 <strong>Total Akumulasi Tabungan (Semua Bulan)</strong>
+                 <strong style="color:var(--primary);">${formatIDR(s.totalAccumulatedSavings)}</strong>
+               </div>`
+            : ''
+        }
       </div>
       ${withdrawalsHtml}
     </div>
@@ -953,6 +1014,14 @@ function renderReport(s) {
               ${filteredBreakdown
                 .map((b) => {
                   const pct = denom > 0 ? Math.round((b.amount / denom) * 100) : 0;
+                  const catBudget = isMonthMode ? Number(state.settings.categoryBudgets?.[b.categoryId]) || 0 : 0;
+                  const overAmt = catBudget > 0 ? b.amount - catBudget : 0;
+                  const budgetNote =
+                    catBudget > 0
+                      ? overAmt > 0
+                        ? `<span class="badge danger">Miss +${formatShortIDR(overAmt)} dari limit ${formatShortIDR(catBudget)}</span>`
+                        : `<span class="badge income">Aman (limit ${formatShortIDR(catBudget)})</span>`
+                      : '';
                   return `
                     <div class="breakdown-row">
                       <div class="breakdown-top">
@@ -960,8 +1029,9 @@ function renderReport(s) {
                         <span><strong>${formatIDR(b.amount)}</strong> (${pct}%)</span>
                       </div>
                       <div class="breakdown-bar-track">
-                        <div class="breakdown-bar-fill" style="width:${pct}%;background:${b.nature === 'wajib' ? 'var(--wajib)' : 'var(--jajan)'}"></div>
+                        <div class="breakdown-bar-fill" style="width:${pct}%;background:${catBudget > 0 && overAmt > 0 ? 'var(--danger)' : b.nature === 'wajib' ? 'var(--wajib)' : 'var(--jajan)'}"></div>
                       </div>
+                      ${budgetNote ? `<div>${budgetNote}</div>` : ''}
                     </div>`;
                 })
                 .join('')}
@@ -1937,6 +2007,64 @@ function openPlanModal(plan = null) {
 }
 
 // ==========================================
+// MODAL: LIMIT BUDGET PER KATEGORI
+// ==========================================
+function openBudgetsModal() {
+  const body = $('#budgets-body');
+  const budgets = state.settings.categoryBudgets || {};
+  const wajibCats = state.categories.filter((c) => c.group === 'wajib');
+  const jajanCats = state.categories.filter((c) => c.group === 'jajan');
+
+  const renderGroup = (title, cats) => `
+    <div class="settings-section">
+      <h3>${title}</h3>
+      ${cats
+        .map(
+          (c) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <span class="inline-icon-text" style="font-size:13px;font-weight:600;min-width:0;flex:1;">
+              ${icon(c.icon, 16)} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.name)}</span>
+            </span>
+            <input
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              data-budget-cat="${c.id}"
+              placeholder="Tanpa limit"
+              value="${budgets[c.id] ? formatMoneyInput(budgets[c.id]) : ''}"
+              style="width:130px;padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:15px;text-align:right;"
+            />
+          </div>`
+        )
+        .join('')}
+    </div>
+  `;
+
+  body.innerHTML = `
+    <p class="hint">Isi nominal batas bulanan untuk kategori yang ingin kamu pantau (kosongkan atau isi 0 jika tanpa limit).</p>
+    ${renderGroup('Pengeluaran Jajan', jajanCats)}
+    ${renderGroup('Pengeluaran Wajib', wajibCats)}
+    <button type="button" id="btn-save-budgets" class="btn primary">Simpan Limit Budget</button>
+  `;
+
+  body.querySelectorAll('[data-budget-cat]').forEach(bindMoneyInput);
+
+  $('#btn-save-budgets').addEventListener('click', async () => {
+    const nextBudgets = {};
+    body.querySelectorAll('[data-budget-cat]').forEach((inp) => {
+      const val = parseMoneyInput(inp.value);
+      if (val > 0) nextBudgets[inp.dataset.budgetCat] = val;
+    });
+    state.settings = await saveSettings({ categoryBudgets: nextBudgets });
+    closeModal('modal-budgets');
+    showToast('Limit budget kategori disimpan');
+    renderAll();
+  });
+
+  openModalEl('modal-budgets');
+}
+
+// ==========================================
 // MODAL: SETTINGS & BACKUP
 // ==========================================
 function openSettingsModal() {
@@ -1969,7 +2097,11 @@ function openSettingsModal() {
 
     <!-- Cycle & Theme -->
     <div class="settings-section">
-      <h3 class="inline-icon-text">${icon('calendar', 15)} Siklus Bulanan & Tampilan</h3>
+      <h3 class="inline-icon-text">${icon('calendar', 15)} Siklus Bulanan, Saldo & Tampilan</h3>
+      <label class="checkbox-row">
+        <input type="checkbox" id="set-carry-over" ${s.carryOverEnabled !== false ? 'checked' : ''} />
+        <span><strong>Carry-Over Saldo:</strong> Sisa saldo bulan lalu otomatis lanjut ke bulan berikutnya</span>
+      </label>
       <div class="field">
         <label for="set-cycle-day">Tanggal Mulai Periode (1–28, misal tanggal gajian)</label>
         <input type="number" id="set-cycle-day" min="1" max="28" value="${s.cycleStartDay}" />
@@ -2053,6 +2185,7 @@ function openSettingsModal() {
     const manualJajanBudget = Math.max(0, parseMoneyInput($('#set-manual-budget').value));
     const savingsTarget = Math.max(0, parseMoneyInput($('#set-savings-target').value));
     const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
+    const carryOverEnabled = $('#set-carry-over').checked;
     const theme = $('#set-theme').value;
 
     state.settings = await saveSettings({
@@ -2060,6 +2193,7 @@ function openSettingsModal() {
       manualJajanBudget,
       savingsTarget,
       cycleStartDay,
+      carryOverEnabled,
       theme
     });
     state.periodKey = getCurrentPeriodKey(cycleStartDay);
