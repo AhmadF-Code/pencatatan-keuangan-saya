@@ -966,20 +966,36 @@ async function applyUnpaidBillsForPeriod(periodKey) {
   const today = toISODate(new Date());
   const range = s.range;
   const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
   for (const bill of unpaid) {
+    const cat = catMap.get(bill.categoryId);
+    const isSavingBill = bill.kind === 'saving' || cat?.group === 'tabungan';
+
     await putOne('transactions', {
       id: generateId('tx'),
-      type: 'expense',
-      nature: 'wajib',
+      type: isSavingBill ? 'saving' : 'expense',
+      nature: isSavingBill ? 'tabungan' : 'wajib',
       categoryId: bill.categoryId,
       amount: Number(bill.amount),
       date: payDate,
       note: bill.name,
+      goalId: isSavingBill && bill.goalId ? bill.goalId : undefined,
       billId: bill.id,
       billPeriod: periodKey,
       createdAt: Date.now()
     });
+
+    if (isSavingBill && bill.goalId) {
+      const g = state.goals.find((x) => x.id === bill.goalId);
+      if (g) {
+        await putOne('goals', {
+          ...g,
+          savedAmount: (Number(g.savedAmount) || 0) + Number(bill.amount)
+        });
+        await loadAllData();
+      }
+    }
   }
   return unpaid.length;
 }
@@ -1050,14 +1066,18 @@ function renderBillsSection(container, s) {
           ? s.billsStatus
               .sort((a, b) => Number(a.isPaid) - Number(b.isPaid) || a.dueDay - b.dueDay)
               .map((bill) => {
-                const cat = catMap.get(bill.categoryId) || { icon: 'zap', name: 'Tagihan' };
+                const cat = catMap.get(bill.categoryId) || { icon: 'zap', name: 'Tagihan', group: 'wajib' };
+                const isSavingBill = bill.kind === 'saving' || cat.group === 'tabungan';
+                const linkedGoal = bill.goalId ? state.goals.find((g) => g.id === bill.goalId) : null;
                 return `
                   <div class="bill-item ${bill.isPaid ? 'paid' : ''}">
                     <div class="tx-left" data-edit-bill="${bill.id}" style="cursor:pointer;">
-                      <div class="tx-icon wajib">${icon(cat.icon, 19)}</div>
+                      <div class="tx-icon ${isSavingBill ? 'tabungan' : 'wajib'}">${icon(cat.icon, 19)}</div>
                       <div class="tx-info">
                         <div class="tx-name">${esc(bill.name)}</div>
                         <div class="tx-meta">
+                          <span class="badge ${isSavingBill ? 'tabungan' : 'wajib'}">${isSavingBill ? 'Tabungan' : 'Wajib'}</span>
+                          ${linkedGoal ? `<span>${esc(linkedGoal.name)}</span>` : ''}
                           <span>${formatIDR(bill.amount)}</span>
                           <span>• Tgl ${bill.dueDay}</span>
                         </div>
@@ -1066,7 +1086,7 @@ function renderBillsSection(container, s) {
                     ${
                       bill.isPaid
                         ? `<span class="badge income inline-icon-text">${icon('check', 12)} Lunas</span>`
-                        : `<button class="btn sm primary" data-pay-bill="${bill.id}">Bayar</button>`
+                        : `<button class="btn sm primary" data-pay-bill="${bill.id}">${isSavingBill ? 'Setor' : 'Bayar'}</button>`
                     }
                   </div>`;
               })
@@ -1145,22 +1165,35 @@ function renderBillsSection(container, s) {
       const today = toISODate(new Date());
       const range = s.range;
       const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
+      const cat = catMap.get(bill.categoryId);
+      const isSavingBill = bill.kind === 'saving' || cat?.group === 'tabungan';
 
       await putOne('transactions', {
         id: generateId('tx'),
-        type: 'expense',
-        nature: 'wajib',
+        type: isSavingBill ? 'saving' : 'expense',
+        nature: isSavingBill ? 'tabungan' : 'wajib',
         categoryId: bill.categoryId,
         amount: Number(bill.amount),
         date: payDate,
         note: bill.name,
+        goalId: isSavingBill && bill.goalId ? bill.goalId : undefined,
         billId: bill.id,
         billPeriod: state.periodKey,
         createdAt: Date.now()
       });
 
+      if (isSavingBill && bill.goalId) {
+        const g = state.goals.find((x) => x.id === bill.goalId);
+        if (g) {
+          await putOne('goals', {
+            ...g,
+            savedAmount: (Number(g.savedAmount) || 0) + Number(bill.amount)
+          });
+        }
+      }
+
       await loadAllData();
-      showToast(`"${bill.name}" dicatat sebagai Wajib`);
+      showToast(isSavingBill ? `Tabungan "${bill.name}" disetor` : `"${bill.name}" dicatat sebagai Wajib`);
       renderAll();
     });
   });
@@ -1251,7 +1284,9 @@ function populateTxGoalSelect(type, selectedGoalId = '') {
 
 function updateTxTemplateVisibility() {
   const isEditing = Boolean($('#tx-id').value);
-  const showSaveTpl = !isEditing && currentTxType === 'expense' && currentTxNature === 'wajib';
+  const showSaveTpl =
+    !isEditing &&
+    (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib'));
   $('#tx-template-wrap').classList.toggle('hidden', !showSaveTpl);
   if (!showSaveTpl) $('#tx-save-template').checked = false;
 
@@ -1315,7 +1350,7 @@ function openTxModal(tx = null) {
 // MODAL: BILL FORM
 // ==========================================
 function openBillModal(bill = null) {
-  $('#modal-bill-title').textContent = bill ? 'Edit Tagihan Rutin' : 'Tambah Tagihan Rutin';
+  $('#modal-bill-title').textContent = bill ? 'Edit Template Wajib' : 'Tambah Template Wajib';
   $('#bill-id').value = bill ? bill.id : '';
   $('#bill-name').value = bill ? bill.name : '';
   $('#bill-amount').value = bill ? formatMoneyInput(bill.amount) : '';
@@ -1323,9 +1358,14 @@ function openBillModal(bill = null) {
   $('#btn-delete-bill').classList.toggle('hidden', !bill);
 
   const wajibCats = state.categories.filter((c) => c.group === 'wajib');
-  $('#bill-category').innerHTML = wajibCats
-    .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
-    .join('');
+  const savingCats = state.categories.filter((c) => c.group === 'tabungan');
+  $('#bill-category').innerHTML =
+    `<optgroup label="Pengeluaran Wajib">${wajibCats
+      .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
+      .join('')}</optgroup>` +
+    `<optgroup label="Tabungan Wajib">${savingCats
+      .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
+      .join('')}</optgroup>`;
   if (bill?.categoryId) $('#bill-category').value = bill.categoryId;
 
   openModalEl('modal-bill');
@@ -1757,11 +1797,10 @@ async function boot() {
     let billId = existing?.billId;
     let billPeriod = existing?.billPeriod;
 
-    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense
+    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense OR Saving
     if (
       !existing &&
-      currentTxType === 'expense' &&
-      currentTxNature === 'wajib' &&
+      (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib')) &&
       $('#tx-save-template').checked
     ) {
       const cat = state.categories.find((c) => c.id === categoryId);
@@ -1770,9 +1809,11 @@ async function boot() {
       billPeriod = state.periodKey;
       await putOne('bills', {
         id: billId,
-        name: noteVal || cat?.name || 'Pengeluaran Wajib',
+        name: noteVal || cat?.name || (currentTxType === 'saving' ? 'Tabungan Wajib' : 'Pengeluaran Wajib'),
         amount,
         categoryId,
+        kind: currentTxType === 'saving' ? 'saving' : 'wajib',
+        goalId: currentTxType === 'saving' && goalId ? goalId : undefined,
         dueDay: dayNum,
         active: true
       });
@@ -1872,20 +1913,27 @@ async function boot() {
     const name = $('#bill-name').value.trim();
     const amount = parseMoneyInput($('#bill-amount').value);
     const dueDay = Math.max(1, Math.min(28, Number($('#bill-due').value) || 1));
+    const categoryId = $('#bill-category').value;
     if (!name || !amount) return;
+
+    const existingBill = state.bills.find((b) => b.id === id);
+    const cat = state.categories.find((c) => c.id === categoryId);
+    const kind = cat?.group === 'tabungan' ? 'saving' : 'wajib';
 
     await putOne('bills', {
       id,
       name,
       amount,
-      categoryId: $('#bill-category').value,
+      categoryId,
+      kind,
+      goalId: kind === 'saving' ? existingBill?.goalId : undefined,
       dueDay,
       active: true
     });
 
     await loadAllData();
     closeModal('modal-bill');
-    showToast('Tagihan rutin disimpan');
+    showToast('Template wajib disimpan');
     renderAll();
   });
 
