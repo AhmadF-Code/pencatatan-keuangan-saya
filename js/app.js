@@ -56,6 +56,48 @@ function esc(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function formatMoneyInput(val) {
+  if (val === null || val === undefined || val === '') return '';
+  const digits = String(val).replace(/\D/g, '');
+  if (!digits) return '';
+  const normalized = digits.replace(/^0+(?=\d)/, '');
+  return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function parseMoneyInput(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function bindMoneyInput(el) {
+  if (!el || el.dataset.moneyBound) return;
+  el.dataset.moneyBound = '1';
+  el.addEventListener('input', () => {
+    const raw = el.value;
+    const caret = el.selectionStart ?? raw.length;
+    const digitsBeforeCaret = raw.slice(0, caret).replace(/\D/g, '').length;
+    const formatted = formatMoneyInput(raw);
+    el.value = formatted;
+
+    // Restore caret right after the same count of digits
+    let seen = 0;
+    let nextPos = formatted.length;
+    for (let i = 0; i < formatted.length; i++) {
+      if (/\d/.test(formatted[i])) {
+        seen++;
+        if (seen === digitsBeforeCaret) {
+          nextPos = i + 1;
+          break;
+        }
+      }
+    }
+    if (digitsBeforeCaret === 0) nextPos = 0;
+    try {
+      el.setSelectionRange(nextPos, nextPos);
+    } catch (_) {}
+  });
+}
+
 function showToast(msg) {
   const el = $('#toast');
   el.textContent = msg;
@@ -740,13 +782,15 @@ function renderGoalsSection(container) {
       if (outputEl) outputEl.innerHTML = buildSimResultHTML(goal, cleanVal);
     };
 
+    bindMoneyInput(numInput);
+
     slider?.addEventListener('input', (e) => {
-      if (numInput) numInput.value = e.target.value;
+      if (numInput) numInput.value = formatMoneyInput(e.target.value);
       updateSimUI(e.target.value);
     });
 
     numInput?.addEventListener('input', (e) => {
-      const v = Number(e.target.value) || 0;
+      const v = parseMoneyInput(e.target.value);
       if (slider) slider.value = Math.min(Number(slider.max), Math.max(Number(slider.min), v));
       updateSimUI(v);
     });
@@ -845,7 +889,7 @@ function renderGoalCard(goal) {
           <input type="range" id="sim-slider-${goal.id}" class="sim-slider" min="50000" max="${sliderMax}" step="${sliderStep}" value="${Math.min(sliderMax, Math.max(50000, simVal))}" />
           <div class="sim-input-row">
             <span class="hint">Rp</span>
-            <input type="number" id="sim-input-${goal.id}" inputmode="numeric" min="0" value="${simVal}" />
+            <input type="text" id="sim-input-${goal.id}" inputmode="numeric" autocomplete="off" data-money="true" value="${formatMoneyInput(simVal)}" />
             <span class="hint">/ bulan</span>
           </div>
           <div id="sim-output-${goal.id}" class="sim-preview">${buildSimResultHTML(goal, simVal)}</div>
@@ -1084,7 +1128,7 @@ function setTxNature(nature) {
 function openTxModal(tx = null) {
   $('#modal-tx-title').textContent = tx ? 'Edit Transaksi' : 'Catat Transaksi';
   $('#tx-id').value = tx ? tx.id : '';
-  $('#tx-amount').value = tx ? tx.amount : '';
+  $('#tx-amount').value = tx ? formatMoneyInput(tx.amount) : '';
   $('#tx-date').value = tx ? tx.date : toISODate(new Date());
   $('#tx-note').value = tx ? tx.note || '' : '';
   $('#tx-save-template').checked = false;
@@ -1114,7 +1158,7 @@ function openBillModal(bill = null) {
   $('#modal-bill-title').textContent = bill ? 'Edit Tagihan Rutin' : 'Tambah Tagihan Rutin';
   $('#bill-id').value = bill ? bill.id : '';
   $('#bill-name').value = bill ? bill.name : '';
-  $('#bill-amount').value = bill ? bill.amount : '';
+  $('#bill-amount').value = bill ? formatMoneyInput(bill.amount) : '';
   $('#bill-due').value = bill ? bill.dueDay : 1;
   $('#btn-delete-bill').classList.toggle('hidden', !bill);
 
@@ -1131,9 +1175,9 @@ function openBillModal(bill = null) {
 // MODAL: GOAL FORM & DEPOSIT FORM
 // ==========================================
 function updateGoalModalPreview() {
-  const target = Number($('#goal-target').value) || 0;
-  const saved = Number($('#goal-saved').value) || 0;
-  const monthly = Number($('#goal-monthly').value) || 0;
+  const target = parseMoneyInput($('#goal-target').value);
+  const saved = parseMoneyInput($('#goal-saved').value);
+  const monthly = parseMoneyInput($('#goal-monthly').value);
   const el = $('#goal-modal-preview');
 
   if (target <= 0) {
@@ -1174,9 +1218,9 @@ function openGoalModal(goal = null) {
   $('#goal-id').value = goal ? goal.id : '';
   renderGoalIconPicker(goal ? goal.icon : 'target');
   $('#goal-name').value = goal ? goal.name : '';
-  $('#goal-target').value = goal ? goal.targetAmount : '';
-  $('#goal-saved').value = goal ? goal.savedAmount : 0;
-  $('#goal-monthly').value = goal ? goal.monthlyPlan : '';
+  $('#goal-target').value = goal ? formatMoneyInput(goal.targetAmount) : '';
+  $('#goal-saved').value = goal ? formatMoneyInput(goal.savedAmount) : '0';
+  $('#goal-monthly').value = goal ? formatMoneyInput(goal.monthlyPlan) : '';
   $('#btn-delete-goal').classList.toggle('hidden', !goal);
 
   updateGoalModalPreview();
@@ -1186,7 +1230,7 @@ function openGoalModal(goal = null) {
 
 function updateDepositPreview() {
   const goal = state.goals.find((g) => g.id === $('#deposit-goal-id').value);
-  const amt = Math.max(0, Number($('#deposit-amount').value) || 0);
+  const amt = Math.max(0, parseMoneyInput($('#deposit-amount').value));
   const el = $('#deposit-preview');
   if (!goal) return;
 
@@ -1207,7 +1251,7 @@ function updateDepositPreview() {
 function openDepositModal(goal) {
   $('#modal-deposit-title').textContent = `Nabung: ${goal.name}`;
   $('#deposit-goal-id').value = goal.id;
-  $('#deposit-amount').value = goal.monthlyPlan || '';
+  $('#deposit-amount').value = goal.monthlyPlan ? formatMoneyInput(goal.monthlyPlan) : '';
   $('#deposit-record-tx').checked = true;
   $('#deposit-goal-info').textContent = `Terkumpul ${formatIDR(goal.savedAmount)} dari ${formatIDR(goal.targetAmount)}`;
   updateDepositPreview();
@@ -1237,12 +1281,12 @@ function openSettingsModal() {
 
       <div class="field">
         <label for="set-manual-budget">Budget Jajan Manual / Bulan (Rp)</label>
-        <input type="number" id="set-manual-budget" min="0" value="${s.manualJajanBudget}" />
+        <input type="text" id="set-manual-budget" inputmode="numeric" autocomplete="off" data-money="true" value="${formatMoneyInput(s.manualJajanBudget)}" />
       </div>
 
       <div class="field">
         <label for="set-savings-target">Target Tabungan / Bulan untuk Mode Otomatis (Rp)</label>
-        <input type="number" id="set-savings-target" min="0" value="${s.savingsTarget}" />
+        <input type="text" id="set-savings-target" inputmode="numeric" autocomplete="off" data-money="true" value="${formatMoneyInput(s.savingsTarget)}" />
       </div>
     </div>
 
@@ -1315,6 +1359,9 @@ function openSettingsModal() {
     });
   });
 
+  bindMoneyInput($('#set-manual-budget'));
+  bindMoneyInput($('#set-savings-target'));
+
   let selectedMode = s.budgetMode;
   body.querySelectorAll('#set-mode-switch .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1326,8 +1373,8 @@ function openSettingsModal() {
   });
 
   $('#btn-save-settings').addEventListener('click', async () => {
-    const manualJajanBudget = Math.max(0, Number($('#set-manual-budget').value) || 0);
-    const savingsTarget = Math.max(0, Number($('#set-savings-target').value) || 0);
+    const manualJajanBudget = Math.max(0, parseMoneyInput($('#set-manual-budget').value));
+    const savingsTarget = Math.max(0, parseMoneyInput($('#set-savings-target').value));
     const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
     const theme = $('#set-theme').value;
 
@@ -1496,6 +1543,9 @@ async function boot() {
     });
   });
 
+  // Bind live thousand-separator formatting for all static money inputs
+  $$('input[data-money="true"]').forEach(bindMoneyInput);
+
   // Transaction form events
   $$('#tx-type-switch .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => setTxType(btn.dataset.type));
@@ -1505,15 +1555,15 @@ async function boot() {
   });
   $$('.quick-amounts .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const cur = Number($('#tx-amount').value) || 0;
-      $('#tx-amount').value = cur + Number(btn.dataset.add);
+      const cur = parseMoneyInput($('#tx-amount').value);
+      $('#tx-amount').value = formatMoneyInput(cur + Number(btn.dataset.add));
     });
   });
 
   $('#form-tx').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = $('#tx-id').value || generateId('tx');
-    const amount = Number($('#tx-amount').value);
+    const amount = parseMoneyInput($('#tx-amount').value);
     if (!amount || amount <= 0) return showToast('Nominal harus lebih dari 0');
 
     const existing = state.transactions.find((t) => t.id === id);
@@ -1585,7 +1635,7 @@ async function boot() {
     e.preventDefault();
     const id = $('#bill-id').value || generateId('bill');
     const name = $('#bill-name').value.trim();
-    const amount = Number($('#bill-amount').value);
+    const amount = parseMoneyInput($('#bill-amount').value);
     const dueDay = Math.max(1, Math.min(28, Number($('#bill-due').value) || 1));
     if (!name || !amount) return;
 
@@ -1624,9 +1674,9 @@ async function boot() {
     const id = $('#goal-id').value || generateId('goal');
     const name = $('#goal-name').value.trim();
     const goalIcon = $('#goal-icon').value.trim() || 'target';
-    const targetAmount = Number($('#goal-target').value);
-    const savedAmount = Math.max(0, Number($('#goal-saved').value) || 0);
-    const monthlyPlan = Math.max(0, Number($('#goal-monthly').value) || 0);
+    const targetAmount = parseMoneyInput($('#goal-target').value);
+    const savedAmount = Math.max(0, parseMoneyInput($('#goal-saved').value));
+    const monthlyPlan = Math.max(0, parseMoneyInput($('#goal-monthly').value));
     if (!name || !targetAmount || targetAmount <= 0) return;
 
     const existing = state.goals.find((g) => g.id === id);
@@ -1659,8 +1709,8 @@ async function boot() {
   // Goal Deposit form events
   $$('[data-dep-add]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const cur = Number($('#deposit-amount').value) || 0;
-      $('#deposit-amount').value = cur + Number(btn.dataset.depAdd);
+      const cur = parseMoneyInput($('#deposit-amount').value);
+      $('#deposit-amount').value = formatMoneyInput(cur + Number(btn.dataset.depAdd));
       updateDepositPreview();
     });
   });
@@ -1671,7 +1721,7 @@ async function boot() {
     e.preventDefault();
     const goalId = $('#deposit-goal-id').value;
     const goal = state.goals.find((g) => g.id === goalId);
-    const amount = Number($('#deposit-amount').value);
+    const amount = parseMoneyInput($('#deposit-amount').value);
     if (!goal || !amount || amount <= 0) return;
 
     await putOne('goals', {
