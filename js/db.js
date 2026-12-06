@@ -28,6 +28,7 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_pulsa', name: 'Pulsa / Kuota', icon: 'smartphone', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_transport', name: 'Transportasi', icon: 'car', group: 'wajib', color: '#3b82f6' },
   { id: 'cat_bulanan', name: 'Belanja Bulanan', icon: 'shoppingCart', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_pendidikan', name: 'Pendidikan', icon: 'graduationCap', group: 'wajib', color: '#4f46e5' },
   { id: 'cat_kesehatan', name: 'Kesehatan', icon: 'heartPulse', group: 'wajib', color: '#6366f1' },
 
   // Jajan (Wants)
@@ -115,7 +116,7 @@ export async function initDB() {
   // Seed settings & migrate new default categories for existing users
   let settings = await getOne('settings', 'app');
   if (!settings) {
-    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true, seededCatExtra1: true };
+    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true, seededCatExtra1: true, seededCatPendidikan: true };
     await putOne('settings', settings);
   } else {
     let settingsChanged = false;
@@ -148,6 +149,20 @@ export async function initDB() {
         }
       }
       settings.seededCatExtra1 = true;
+      settingsChanged = true;
+    }
+
+    if (!settings.seededCatPendidikan) {
+      if (!catIds.has('cat_pendidikan')) {
+        await putOne('categories', {
+          id: 'cat_pendidikan',
+          name: 'Pendidikan',
+          icon: 'graduationCap',
+          group: 'wajib',
+          color: '#4f46e5'
+        });
+      }
+      settings.seededCatPendidikan = true;
       settingsChanged = true;
     }
 
