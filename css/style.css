@@ -5,9 +5,9 @@
   --text: #0f172a;
   --text-muted: #64748b;
   --border: #e2e8f0;
-  --primary: #0f766e;
-  --primary-soft: #ccfbf1;
-  --primary-text: #115e59;
+  --primary: #2563eb;
+  --primary-soft: #dbeafe;
+  --primary-text: #1d4ed8;
   --wajib: #2563eb;
   --wajib-soft: #dbeafe;
   --jajan: #f97316;
@@ -30,9 +30,9 @@
   --text: #f8fafc;
   --text-muted: #94a3b8;
   --border: #273449;
-  --primary: #14b8a6;
-  --primary-soft: rgba(20, 184, 166, 0.16);
-  --primary-text: #5eead4;
+  --primary: #3b82f6;
+  --primary-soft: rgba(59, 130, 246, 0.18);
+  --primary-text: #93c5fd;
   --wajib: #60a5fa;
   --wajib-soft: rgba(96, 165, 250, 0.16);
   --jajan: #fb923c;
@@ -282,7 +282,7 @@ button,
 
 /* Hero Safe-to-Spend Card */
 .hero-card {
-  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
   color: #ffffff;
   border: none;
 }
@@ -766,7 +766,7 @@ button,
   font-weight: 400;
   line-height: 1;
   margin: -20px auto 0;
-  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.38);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.38);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1143,7 +1143,7 @@ button,
 
 .goal-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--primary) 0%, var(--tabungan) 100%);
+  background: linear-gradient(90deg, #1d4ed8 0%, #3b82f6 100%);
   border-radius: 999px;
   transition: width 0.25s ease;
 }
