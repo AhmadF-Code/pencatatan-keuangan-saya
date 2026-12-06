@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dompetku-pwa-v8';
+const CACHE_NAME = 'dompetku-pwa-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -34,32 +34,26 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-first when online (always fresh updates), automatic cache fallback when offline
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request)
-        .then((response) => {
-          if (
-            !response ||
-            response.status !== 200 ||
-            response.type !== 'basic'
-          ) {
-            return response;
-          }
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          return response;
-        })
-        .catch(() => {
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
           if (event.request.mode === 'navigate') {
             return caches.match('./index.html');
           }
-        });
-    })
+        })
+      )
   );
 });

@@ -56,6 +56,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  height: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -64,8 +67,12 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
+}
+
+button,
+input,
+select {
   touch-action: manipulation;
-  overscroll-behavior-y: none;
 }
 
 body.modal-open {
@@ -82,13 +89,11 @@ button,
 .app-shell {
   max-width: 520px;
   min-height: 100vh;
-  min-height: 100svh;
   margin: 0 auto;
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  overflow-x: clip;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 540px) {
@@ -800,7 +805,8 @@ button,
 .modal-sheet {
   width: 100%;
   max-width: 520px;
-  max-height: 90dvh;
+  max-height: 88vh;
+  max-height: 88dvh;
   background: var(--surface);
   border-radius: 22px 22px 0 0;
   display: flex;
@@ -820,7 +826,8 @@ button,
 }
 
 .modal-sheet.tall {
-  max-height: 92dvh;
+  max-height: 90vh;
+  max-height: 90dvh;
 }
 
 .modal-header {
@@ -850,10 +857,11 @@ button,
 .modal-body {
   flex: 1;
   min-height: 0;
-  padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 14px;

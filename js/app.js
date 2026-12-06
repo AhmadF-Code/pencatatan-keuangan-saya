@@ -1503,8 +1503,14 @@ async function boot() {
   window.addEventListener('online', updateOnlineBadge);
   window.addEventListener('offline', updateOnlineBadge);
 
-  // Register Service Worker
+  // Register Service Worker & auto-reload when updated SW takes control
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
