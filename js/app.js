@@ -350,9 +350,15 @@ function renderDashboard(s) {
     .filter((d) => d.kind === 'piutang')
     .reduce((sum, d) => sum + Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), 0);
 
+  const userName = (state.settings.userName || '').trim();
+  const greetingHtml = userName
+    ? `<div style="font-size:15px;font-weight:700;margin-bottom:6px;opacity:0.98;">Hi, ${esc(userName)}</div>`
+    : '';
+
   el.innerHTML = `
     <!-- Hero Total Saldo Sekarang + Simulasi Plan -->
     <div class="card hero-card ${heroClass}">
+      ${greetingHtml}
       <div class="hero-top">
         <span class="hero-label">${s.carryOverEnabled ? 'Total Saldo Sekarang' : `Saldo ${s.range.shortLabel}`}</span>
         <div style="display:flex;gap:6px;">
@@ -2926,6 +2932,10 @@ function openSettingsModal() {
         <label for="set-app-name">Nama Aplikasi</label>
         <input type="text" id="set-app-name" maxlength="30" placeholder="Misal: DompetKu, Keuangan Ahmad" value="${esc(s.appName || 'DompetKu')}" />
       </div>
+      <div class="field">
+        <label for="set-user-name">Nama Pengguna (Sapaan di Halaman Awal)</label>
+        <input type="text" id="set-user-name" maxlength="30" placeholder="Misal: Oji" value="${esc(s.userName || '')}" />
+      </div>
       <label class="checkbox-row">
         <input type="checkbox" id="set-carry-over" ${s.carryOverEnabled !== false ? 'checked' : ''} />
         <span><strong>Carry-Over Saldo:</strong> Sisa saldo bulan lalu otomatis lanjut ke bulan berikutnya</span>
@@ -3003,12 +3013,14 @@ function openSettingsModal() {
 
   $('#btn-save-settings').addEventListener('click', async () => {
     const appName = $('#set-app-name').value.trim() || 'DompetKu';
+    const userName = $('#set-user-name').value.trim();
     const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
     const carryOverEnabled = $('#set-carry-over').checked;
     const theme = $('#set-theme').value;
 
     state.settings = await saveSettings({
       appName,
+      userName,
       cycleStartDay,
       carryOverEnabled,
       theme
