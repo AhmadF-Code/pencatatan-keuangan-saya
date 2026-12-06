@@ -990,25 +990,25 @@ button,
 /* Filters & Search */
 .filter-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
   margin-bottom: 10px;
 }
 
-.filter-bar::-webkit-scrollbar {
-  display: none;
-}
-
 .filter-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
   border-radius: 999px;
-  padding: 8px 14px;
-  font-size: 13px;
+  padding: 7px 12px;
+  font-size: 12px;
+  line-height: 1.2;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1018,6 +1018,10 @@ button,
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
+}
+
+.filter-chip.active .dot {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.8);
 }
 
 .search-input {
@@ -1256,11 +1260,14 @@ button,
   border: none;
   background: transparent;
   color: var(--text-muted);
-  padding: 9px;
+  padding: 9px 6px;
   border-radius: 9px;
-  font-size: 13px;
+  font-size: clamp(11.5px, 3.2vw, 13px);
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .seg-btn.active {
