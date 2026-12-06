@@ -47,6 +47,8 @@ const state = {
   reportPreset: 'month', // 'today' | '7days' | 'month' | 'custom'
   reportStartDate: '',
   reportEndDate: '',
+  selectedChartDate: null,
+  expandedReportCat: null,
   openSimGoalId: null,
   simOverrides: {},
   deferredPrompt: null
@@ -778,6 +780,110 @@ function renderTransactions(s) {
   bindTxItemClicks(el);
 }
 
+function buildReportInsights(r, isMonthMode) {
+  if (r.totalExpense <= 0 && r.totalIncome <= 0) return [];
+  const items = [];
+
+  // 1. Rata-rata keluar/hari & rasio menabung
+  const activeDays = Math.max(
+    1,
+    r.dailyTrend ? r.dailyTrend.filter((d) => d.date <= toISODate(new Date())).length || r.dailyTrend.length : 1
+  );
+  const avgDaily = Math.round(r.totalExpense / activeDays);
+  const saveRatio =
+    r.totalIncome > 0 ? Math.round((Math.max(0, r.effectiveTabungan) / r.totalIncome) * 100) : null;
+  items.push(
+    `Rata-rata pengeluaran: <strong>${formatIDR(avgDaily)} / hari</strong>` +
+      (saveRatio !== null ? ` • Rasio menabung: <strong>${saveRatio}%</strong> dari pemasukan.` : '.')
+  );
+
+  // 2. Pos Jajan paling sering / terbesar
+  const jajanCats = (r.breakdown || []).filter((b) => b.nature === 'jajan');
+  if (jajanCats.length > 0) {
+    const topJajan = jajanCats[0];
+    const mostFreq = [...jajanCats].sort((a, b) => b.count - a.count || b.amount - a.amount)[0];
+    if (topJajan.categoryId === mostFreq.categoryId) {
+      items.push(
+        `Jajan terbesar & tersering: <strong>${esc(topJajan.name)}</strong> (${topJajan.count}× transaksi, total <strong>${formatIDR(topJajan.amount)}</strong>).`
+      );
+    } else {
+      items.push(
+        `Jajan terbesar: <strong>${esc(topJajan.name)}</strong> (${formatIDR(topJajan.amount)}) • Tersering: <strong>${esc(mostFreq.name)}</strong> (${mostFreq.count}×).`
+      );
+    }
+  }
+
+  // 3. Pola Weekend vs Weekday (when range has >= 5 days)
+  if (r.dailyTrend && r.dailyTrend.length >= 5) {
+    let wkndSum = 0,
+      wkndDays = 0,
+      wkdySum = 0,
+      wkdyDays = 0;
+    const todayISO = toISODate(new Date());
+    for (const d of r.dailyTrend) {
+      if (d.date > todayISO) continue;
+      const [y, m, day] = d.date.split('-').map(Number);
+      const dow = new Date(y, m - 1, day).getDay();
+      if (dow === 0 || dow === 6) {
+        wkndSum += d.total;
+        wkndDays++;
+      } else {
+        wkdySum += d.total;
+        wkdyDays++;
+      }
+    }
+    if (wkndDays > 0 && wkdyDays > 0 && (wkndSum > 0 || wkdySum > 0)) {
+      const avgWknd = Math.round(wkndSum / wkndDays);
+      const avgWkdy = Math.round(wkdySum / wkdyDays);
+      if (avgWknd > avgWkdy * 1.15) {
+        items.push(
+          `Pola akhir pekan: rata-rata keluar saat <strong>Weekend (${formatShortIDR(avgWknd)}/hr)</strong> lebih tinggi dari hari kerja (${formatShortIDR(avgWkdy)}/hr).`
+        );
+      } else if (avgWkdy > avgWknd * 1.15) {
+        items.push(
+          `Pola hari kerja: rata-rata keluar saat <strong>Weekday (${formatShortIDR(avgWkdy)}/hr)</strong> lebih tinggi dari weekend (${formatShortIDR(avgWknd)}/hr).`
+        );
+      }
+    }
+  }
+
+  return items;
+}
+
+function buildWhatsAppSummaryText(r, s, rangeTitle, isMonthMode) {
+  const lines = [
+    `*Laporan Keuangan — ${rangeTitle}*`,
+    ``,
+    `• Pemasukan: ${formatIDR(r.totalIncome)}`,
+    `• Total Pengeluaran: ${formatIDR(r.totalExpense)}`,
+    `  - Wajib: ${formatIDR(r.totalWajib)}`,
+    `  - Jajan: ${formatIDR(r.totalJajan)}`,
+    `• Tabungan Bersih: ${formatIDR(r.effectiveTabungan)}`
+  ];
+
+  if (isMonthMode) {
+    lines.push(`• Total Saldo Sekarang: ${formatIDR(s.totalSaldoSekarang)}`);
+    const prev = getSummary(shiftPeriodKey(state.periodKey, -1));
+    if (prev.totalExpense > 0) {
+      const diff = s.totalExpense - prev.totalExpense;
+      const pct = Math.abs(calcPctChange(s.totalExpense, prev.totalExpense) || 0);
+      if (diff < 0) lines.push(`• Status vs ${prev.range.shortLabel}: Lebih Hemat ${formatIDR(Math.abs(diff))} (${pct}%)`);
+      else if (diff > 0) lines.push(`• Status vs ${prev.range.shortLabel}: Lebih Boros ${formatIDR(diff)} (${pct}%)`);
+    }
+  }
+
+  const top3 = (r.breakdown || []).filter((b) => b.nature !== 'tabungan').slice(0, 3);
+  if (top3.length > 0) {
+    lines.push(``, `*Top Pengeluaran:*`);
+    top3.forEach((b, i) => {
+      lines.push(`${i + 1}. ${b.name} (${b.nature}): ${formatIDR(b.amount)}`);
+    });
+  }
+
+  lines.push(``, `_Dibuat dari DompetKu PWA_`);
+  return lines.join('\n');
+}
+
 // ==========================================
 // VIEW 3: REPORT ("Duit Gua Kemana?" + Custom Date Range)
 // ==========================================
@@ -842,7 +948,13 @@ function renderReport(s) {
     formatShortIDR(r.totalExpense)
   );
 
-  const barSvg = renderDailyBarChart(r.dailyTrend);
+  // Default selected chart day to peakDay (or today if in range)
+  const validChartDay =
+    r.dailyTrend.find((d) => d.date === state.selectedChartDate) ||
+    (r.peakDay && r.peakDay.total > 0 ? r.peakDay : null);
+  const selectedDayISO = validChartDay ? validChartDay.date : null;
+  const barSvg = renderDailyBarChart(r.dailyTrend, selectedDayISO);
+  const insights = buildReportInsights(r, isMonthMode);
 
   const filteredBreakdown = r.breakdown.filter((b) => {
     if (state.reportFilter === 'wajib') return b.nature === 'wajib';
@@ -888,11 +1000,15 @@ function renderReport(s) {
       : '';
 
   el.innerHTML = `
-    <!-- Filter Rentang Tanggal -->
+    <!-- Filter Rentang Tanggal & Share -->
     <div class="card">
       <div class="card-header" style="margin-bottom:8px;">
-        <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Rentang Tanggal Laporan</h2>
-        <button class="btn sm inline-icon-text" id="btn-export-csv">${icon('download', 14)} CSV</button>
+        <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Rentang Tanggal</h2>
+        <div class="share-actions">
+          <button class="btn sm wa inline-icon-text" id="btn-share-wa">${icon('share', 13)} WA</button>
+          <button class="btn sm inline-icon-text" id="btn-copy-summary">${icon('copy', 13)} Salin</button>
+          <button class="btn sm inline-icon-text" id="btn-export-csv">${icon('download', 13)} CSV</button>
+        </div>
       </div>
       <div class="filter-bar" style="margin-bottom:4px;">
         <button class="filter-chip ${state.reportPreset === 'today' ? 'active' : ''}" data-rpreset="today">Hari Ini</button>
@@ -913,6 +1029,21 @@ function renderReport(s) {
     </div>
 
     ${isMonthMode ? buildComparisonCardHTML(s) : ''}
+
+    <!-- Insight Otomatis -->
+    ${
+      insights.length > 0
+        ? `
+      <div class="card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h2 class="card-title inline-icon-text">${icon('lightbulb', 16)} Insight Otomatis</h2>
+        </div>
+        <div class="insight-list">
+          ${insights.map((txt) => `<div class="insight-item">${txt}</div>`).join('')}
+        </div>
+      </div>`
+        : ''
+    }
 
     <!-- Ringkasan Akhir -->
     <div class="card">
@@ -1029,23 +1160,32 @@ function renderReport(s) {
       ${withdrawalsHtml}
     </div>
 
-    <!-- Daily Trend -->
+    <!-- Daily Trend (Tap-to-Inspect) -->
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Tren Pengeluaran Harian</h2>
-        ${r.peakDay && r.peakDay.total > 0 ? `<span class="hint">Tertinggi: tgl ${r.peakDay.dayLabel} (${formatShortIDR(r.peakDay.total)})</span>` : ''}
+        <span class="hint">Tap batang untuk detail</span>
       </div>
-      ${barSvg}
+      <div id="daily-chart-wrap">${barSvg}</div>
+      ${
+        validChartDay
+          ? `<div id="chart-inspect-box" class="chart-inspect-box">
+               <strong>${formatDateID(validChartDay.date)}</strong>
+               <span>Total <strong>${formatIDR(validChartDay.total)}</strong> (Wajib ${formatShortIDR(validChartDay.wajib)} • Jajan ${formatShortIDR(validChartDay.jajan)})</span>
+             </div>`
+          : ''
+      }
       <div class="legend-row" style="margin-top:8px;">
         <span class="legend-item"><span class="dot" style="background:var(--wajib)"></span>Wajib</span>
         <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan</span>
       </div>
     </div>
 
-    <!-- Category Breakdown -->
+    <!-- Category Breakdown (Tap untuk Drill-Down) -->
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Duit Kemana Aja? (Per Kategori)</h2>
+        <span class="hint">Tap kategori untuk rincian</span>
       </div>
       <div class="filter-bar">
         <button class="filter-chip ${state.reportFilter === 'all' ? 'active' : ''}" data-rfilter="all">Semua</button>
@@ -1058,6 +1198,8 @@ function renderReport(s) {
               ${filteredBreakdown
                 .map((b) => {
                   const pct = denom > 0 ? Math.round((b.amount / denom) * 100) : 0;
+                  const rowKey = `${b.categoryId}__${b.nature}`;
+                  const isExpanded = state.expandedReportCat === rowKey;
                   const catBudget = isMonthMode ? Number(state.settings.categoryBudgets?.[b.categoryId]) || 0 : 0;
                   const overAmt = catBudget > 0 ? b.amount - catBudget : 0;
                   const budgetNote =
@@ -1066,16 +1208,48 @@ function renderReport(s) {
                         ? `<span class="badge danger">Miss +${formatShortIDR(overAmt)} dari limit ${formatShortIDR(catBudget)}</span>`
                         : `<span class="badge income">Aman (limit ${formatShortIDR(catBudget)})</span>`
                       : '';
+                  const drillItems = isExpanded
+                    ? expenseList.filter(
+                        (tx) =>
+                          tx.categoryId === b.categoryId &&
+                          (tx.nature || catMap.get(tx.categoryId)?.group || 'jajan') === b.nature
+                      )
+                    : [];
                   return `
-                    <div class="breakdown-row">
+                    <div class="breakdown-row clickable" data-drill-cat="${rowKey}">
                       <div class="breakdown-top">
-                        <span class="breakdown-name">${icon(b.icon, 16)} ${esc(b.name)} <span class="badge ${b.nature}">${b.nature}</span></span>
-                        <span><strong>${formatIDR(b.amount)}</strong> (${pct}%)</span>
+                        <span class="breakdown-name">
+                          ${icon(b.icon, 16)} ${esc(b.name)}
+                          <span class="badge ${b.nature}">${b.nature}</span>
+                          <span class="hint">(${b.count}×)</span>
+                        </span>
+                        <span class="inline-icon-text">
+                          <strong>${formatIDR(b.amount)}</strong> (${pct}%)
+                          ${icon('chevronDown', 14)}
+                        </span>
                       </div>
                       <div class="breakdown-bar-track">
                         <div class="breakdown-bar-fill" style="width:${pct}%;background:${catBudget > 0 && overAmt > 0 ? 'var(--danger)' : b.nature === 'wajib' ? 'var(--wajib)' : 'var(--jajan)'}"></div>
                       </div>
                       ${budgetNote ? `<div>${budgetNote}</div>` : ''}
+                      ${
+                        isExpanded && drillItems.length > 0
+                          ? `<div class="drilldown-list">
+                               ${drillItems
+                                 .map(
+                                   (tx) => `
+                                   <div class="drilldown-item" data-drill-tx="${tx.id}">
+                                     <div>
+                                       <strong>${esc(tx.note || b.name)}</strong>
+                                       <div class="hint">${formatDateID(tx.date)}</div>
+                                     </div>
+                                     <strong>${formatIDR(tx.amount)}</strong>
+                                   </div>`
+                                 )
+                                 .join('')}
+                             </div>`
+                          : ''
+                      }
                     </div>`;
                 })
                 .join('')}
@@ -1117,11 +1291,58 @@ function renderReport(s) {
     });
   });
 
+  $('#btn-share-wa')?.addEventListener('click', () => {
+    const text = buildWhatsAppSummaryText(r, s, rangeTitle, isMonthMode);
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  });
+
+  $('#btn-copy-summary')?.addEventListener('click', async () => {
+    const text = buildWhatsAppSummaryText(r, s, rangeTitle, isMonthMode);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Ringkasan disalin — siap tempel ke WhatsApp/Notes');
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('Ringkasan disalin');
+    }
+  });
+
   $('#btn-export-csv')?.addEventListener('click', () => {
     const csv = buildCSV(r.transactions, state.categories);
     const suffix = isMonthMode ? state.periodKey : `${startISO}_sd_${endISO}`;
     downloadFile(csv, `DompetKu-Report-${suffix}.csv`, 'text/csv;charset=utf-8;');
     showToast('Report CSV berhasil diunduh');
+  });
+
+  // Tap-to-Inspect on daily bar chart
+  el.querySelectorAll('.bar-hit').forEach((barEl) => {
+    barEl.addEventListener('click', () => {
+      state.selectedChartDate = barEl.dataset.day;
+      renderReport(s);
+    });
+  });
+
+  // Drill-down category rows
+  el.querySelectorAll('[data-drill-cat]').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-drill-tx]')) return;
+      const key = row.dataset.drillCat;
+      state.expandedReportCat = state.expandedReportCat === key ? null : key;
+      renderReport(s);
+    });
+  });
+
+  el.querySelectorAll('[data-drill-tx]').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tx = state.transactions.find((t) => t.id === item.dataset.drillTx);
+      if (tx) openTxModal(tx);
+    });
   });
 
   bindTxItemClicks(el);

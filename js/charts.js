@@ -56,7 +56,7 @@ export function renderDonutChart(segments, centerTop, centerBottom) {
   `;
 }
 
-export function renderDailyBarChart(dailyTrend) {
+export function renderDailyBarChart(dailyTrend, selectedDate = null) {
   if (!dailyTrend || dailyTrend.length === 0) {
     return '<div class="empty-inline">Belum ada data harian</div>';
   }
@@ -78,22 +78,26 @@ export function renderDailyBarChart(dailyTrend) {
 
   const bars = dailyTrend
     .map((d, idx) => {
-      const x = padX + idx * step + (step - barW) / 2;
+      const slotX = padX + idx * step;
+      const x = slotX + (step - barW) / 2;
       const wajibH = (d.wajib / maxVal) * plotHeight;
       const jajanH = (d.jajan / maxVal) * plotHeight;
       const baseY = padTop + plotHeight;
 
       const wajibY = baseY - wajibH;
       const jajanY = wajibY - jajanH;
+      const isSelected = selectedDate === d.date;
 
-      const showLabel = idx === 0 || idx === dailyTrend.length - 1 || idx % 5 === 0;
+      const showLabel = isSelected || idx === 0 || idx === dailyTrend.length - 1 || idx % 5 === 0;
       const label = showLabel
-        ? `<text x="${x + barW / 2}" y="${height - 6}" text-anchor="middle" class="bar-axis-label">${d.dayLabel}</text>`
+        ? `<text x="${x + barW / 2}" y="${height - 6}" text-anchor="middle" class="bar-axis-label" style="${isSelected ? 'fill:var(--primary);font-weight:700;' : ''}">${d.dayLabel}</text>`
         : '';
 
       return `
-        <g>
+        <g class="bar-hit" data-day="${d.date}" style="cursor:pointer;">
           <title>${d.date}: Total ${formatIDR(d.total)} (Wajib ${formatIDR(d.wajib)}, Jajan ${formatIDR(d.jajan)})</title>
+          ${isSelected ? `<rect x="${slotX}" y="${padTop}" width="${step}" height="${plotHeight}" rx="4" fill="var(--primary-soft)" />` : ''}
+          <rect x="${slotX}" y="${padTop}" width="${step}" height="${plotHeight + padBottom}" fill="transparent" />
           ${wajibH > 0 ? `<rect x="${x}" y="${wajibY}" width="${barW}" height="${wajibH}" rx="2" fill="var(--wajib)" />` : ''}
           ${jajanH > 0 ? `<rect x="${x}" y="${jajanY}" width="${barW}" height="${jajanH}" rx="2" fill="var(--jajan)" />` : ''}
           ${d.total === 0 ? `<rect x="${x}" y="${baseY - 2}" width="${barW}" height="2" rx="1" fill="var(--border)" />` : ''}
