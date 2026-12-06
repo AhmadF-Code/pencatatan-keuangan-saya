@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dompetku-pwa-v26';
+const CACHE_NAME = 'dompetku-pwa-v27';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=25',
+  './css/style.css?v=27',
   './js/db.js',
   './js/calc.js',
   './js/charts.js',

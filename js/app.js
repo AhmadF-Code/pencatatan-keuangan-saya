@@ -32,6 +32,8 @@ import { icon, PICKER_ICONS, resolveIconKey } from './icons.js';
 const state = {
   view: 'dashboard',
   planTab: 'goals', // 'goals' | 'bills'
+  debtTab: 'utang', // 'utang' | 'piutang'
+  debtStatusFilter: 'active', // 'active' | 'paid' | 'all'
   periodKey: null,
   transactions: [],
   categories: [],
@@ -200,6 +202,7 @@ function renderAll() {
   if (state.view === 'transactions') renderTransactions(summary);
   if (state.view === 'report') renderReport(summary);
   if (state.view === 'plan') renderPlan(summary);
+  if (state.view === 'debts') renderDebtsView();
 }
 
 function buildComparisonCardHTML(s) {
@@ -630,10 +633,7 @@ function renderDashboard(s) {
     state.planTab = 'bills';
     switchView('plan');
   });
-  $('#btn-goto-debts')?.addEventListener('click', () => {
-    state.planTab = 'debts';
-    switchView('plan');
-  });
+  $('#btn-goto-debts')?.addEventListener('click', () => switchView('debts'));
   $('#btn-goto-goals')?.addEventListener('click', () => {
     state.planTab = 'goals';
     switchView('plan');
@@ -1410,10 +1410,7 @@ function renderReport(s) {
     });
   });
 
-  $('#btn-report-goto-debts')?.addEventListener('click', () => {
-    state.planTab = 'debts';
-    switchView('plan');
-  });
+  $('#btn-report-goto-debts')?.addEventListener('click', () => switchView('debts'));
   el.querySelectorAll('[data-report-debt]').forEach((item) => {
     item.addEventListener('click', () => {
       const d = state.debts.find((x) => x.id === item.dataset.reportDebt);
@@ -1431,15 +1428,14 @@ function renderReport(s) {
 }
 
 // ==========================================
-// VIEW 4: RENCANA (Target, Template Wajib, Utang & Piutang)
+// VIEW 4: RENCANA (Target Tabungan & Template Wajib)
 // ==========================================
 function renderPlan(s) {
   const el = $('#view-plan');
   el.innerHTML = `
-    <div class="segmented three-col" style="margin-bottom:12px;">
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="goals">${icon('target', 14)} Target</button>
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="bills">${icon('calendar', 14)} Wajib</button>
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="debts">${icon('creditCard', 14)} Utang</button>
+    <div class="segmented" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="goals">${icon('target', 15)} Target Tabungan</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="bills">${icon('calendar', 15)} Template Wajib</button>
     </div>
     <div id="plan-subview"></div>
   `;
@@ -1453,15 +1449,19 @@ function renderPlan(s) {
 
   if (state.planTab === 'goals') {
     renderGoalsSection($('#plan-subview'));
-  } else if (state.planTab === 'debts') {
-    renderDebtsSection($('#plan-subview'));
   } else {
     renderBillsSection($('#plan-subview'), s);
   }
 }
 
-function renderDebtsSection(container) {
-  const withCalc = state.debts
+// ==========================================
+// VIEW 5: MENU UTANG & PIUTANG (Monitoring Terpisah)
+// ==========================================
+function renderDebtsView() {
+  const el = $('#view-debts');
+  const isUtangTab = state.debtTab === 'utang';
+
+  const allWithCalc = state.debts
     .map((d) => {
       const total = Math.max(0, Number(d.totalAmount) || 0);
       const paid = Math.max(0, Number(d.paidAmount) || 0);
@@ -1472,64 +1472,80 @@ function renderDebtsSection(container) {
     })
     .sort((a, b) => Number(a.isPaid) - Number(b.isPaid) || (b.createdAt || 0) - (a.createdAt || 0));
 
-  const totalUtang = withCalc
-    .filter((d) => d.kind === 'utang' && !d.isPaid)
-    .reduce((sum, d) => sum + d.remaining, 0);
-  const totalPiutang = withCalc
-    .filter((d) => d.kind === 'piutang' && !d.isPaid)
-    .reduce((sum, d) => sum + d.remaining, 0);
+  const tabItems = allWithCalc.filter((d) => d.kind === state.debtTab);
+  const totalActiveRem = tabItems.filter((d) => !d.isPaid).reduce((sum, d) => sum + d.remaining, 0);
+  const totalEver = tabItems.reduce((sum, d) => sum + d.total, 0);
+  const totalSettled = tabItems.reduce((sum, d) => sum + d.paid, 0);
+  const activeCount = tabItems.filter((d) => !d.isPaid).length;
+  const paidCount = tabItems.filter((d) => d.isPaid).length;
 
-  const filtered = withCalc.filter((d) => {
-    if (state.debtFilter === 'active') return !d.isPaid;
-    if (state.debtFilter === 'utang') return d.kind === 'utang' && !d.isPaid;
-    if (state.debtFilter === 'piutang') return d.kind === 'piutang' && !d.isPaid;
-    if (state.debtFilter === 'paid') return d.isPaid;
+  const filtered = tabItems.filter((d) => {
+    if (state.debtStatusFilter === 'active') return !d.isPaid;
+    if (state.debtStatusFilter === 'paid') return d.isPaid;
     return true;
   });
 
-  container.innerHTML = `
+  el.innerHTML = `
+    <!-- Sub-menu Terpisah: Utang Saya vs Piutang -->
+    <div class="segmented" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn inline-icon-text ${isUtangTab ? 'active' : ''}" style="justify-content:center;" data-debttab="utang">
+        ${icon('creditCard', 15)} Utang Saya
+      </button>
+      <button type="button" class="seg-btn inline-icon-text ${!isUtangTab ? 'active' : ''}" style="justify-content:center;" data-debttab="piutang">
+        ${icon('users', 15)} Piutang
+      </button>
+    </div>
+
+    <!-- Monitoring Khusus Utang / Piutang -->
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title inline-icon-text">${icon('creditCard', 16)} Utang & Piutang (Carry-Over)</h2>
-          <p class="hint">Sisa utang & piutang otomatis terbawa ke setiap bulan sampai lunas.</p>
+          <h2 class="card-title inline-icon-text">
+            ${icon(isUtangTab ? 'creditCard' : 'users', 16)}
+            ${isUtangTab ? 'Monitoring Utang Saya' : 'Monitoring Piutang (Orang Pinjam)'}
+          </h2>
+          <p class="hint">Otomatis carry-over ke bulan berikutnya sampai lunas.</p>
         </div>
-        <button class="btn sm primary" id="btn-add-debt">+ Catat</button>
+        <button class="btn sm primary" id="btn-add-debt">
+          ${isUtangTab ? '+ Utang' : '+ Piutang'}
+        </button>
       </div>
-      <div class="summary-grid two-col" style="margin-bottom:0;">
+      <div class="summary-grid two-col" style="margin-bottom:8px;">
         <div class="stat-box">
-          <span class="stat-label">Total Sisa Utang</span>
-          <span class="stat-val ${totalUtang > 0 ? 'danger' : ''}">${formatIDR(totalUtang)}</span>
+          <span class="stat-label">${isUtangTab ? 'Sisa Utang Aktif' : 'Sisa Piutang Aktif'}</span>
+          <span class="stat-val ${isUtangTab ? (totalActiveRem > 0 ? 'danger' : '') : (totalActiveRem > 0 ? 'income' : '')}">${formatIDR(totalActiveRem)}</span>
+          <span class="hint">${activeCount} belum lunas</span>
         </div>
         <div class="stat-box">
-          <span class="stat-label">Total Sisa Piutang</span>
-          <span class="stat-val ${totalPiutang > 0 ? 'income' : ''}">${formatIDR(totalPiutang)}</span>
+          <span class="stat-label">${isUtangTab ? 'Total Sudah Dibayar' : 'Total Sudah Diterima'}</span>
+          <span class="stat-val tabungan">${formatIDR(totalSettled)}</span>
+          <span class="hint">${paidCount} sudah lunas</span>
         </div>
+      </div>
+      <div class="hint">
+        Total historis ${isUtangTab ? 'pernah utang' : 'pernah piutang'}: <strong>${formatIDR(totalEver)}</strong> (${tabItems.length} catatan)
       </div>
     </div>
 
     <div class="filter-bar">
-      <button class="filter-chip ${state.debtFilter === 'active' ? 'active' : ''}" data-dfilter="active">Belum Lunas</button>
-      <button class="filter-chip ${state.debtFilter === 'utang' ? 'active' : ''}" data-dfilter="utang">Utang</button>
-      <button class="filter-chip ${state.debtFilter === 'piutang' ? 'active' : ''}" data-dfilter="piutang">Piutang</button>
-      <button class="filter-chip ${state.debtFilter === 'paid' ? 'active' : ''}" data-dfilter="paid">Lunas</button>
+      <button class="filter-chip ${state.debtStatusFilter === 'active' ? 'active' : ''}" data-dsfilter="active">Belum Lunas (${activeCount})</button>
+      <button class="filter-chip ${state.debtStatusFilter === 'paid' ? 'active' : ''}" data-dsfilter="paid">Lunas (${paidCount})</button>
+      <button class="filter-chip ${state.debtStatusFilter === 'all' ? 'active' : ''}" data-dsfilter="all">Semua (${tabItems.length})</button>
     </div>
 
     ${
       filtered.length > 0
         ? filtered
             .map((d) => {
-              const isUtang = d.kind === 'utang';
               const recentPays = (d.payments || []).slice(-3).reverse();
               return `
                 <div class="goal-card ${d.isPaid ? 'achieved' : ''}">
                   <div class="goal-head">
                     <div class="goal-title-wrap">
-                      <div class="tx-icon ${isUtang ? 'jajan' : 'income'}">${icon(isUtang ? 'creditCard' : 'users', 19)}</div>
+                      <div class="tx-icon ${isUtangTab ? 'jajan' : 'income'}">${icon(isUtangTab ? 'creditCard' : 'users', 19)}</div>
                       <div>
                         <div class="tx-name">${esc(d.person)}</div>
                         <div class="tx-meta">
-                          <span class="badge ${isUtang ? 'danger' : 'income'}">${isUtang ? 'Utang' : 'Piutang'}</span>
                           <span>Mulai ${formatDateID(d.date)}</span>
                           ${d.dueDate ? `<span>• Tempo ${formatDateID(d.dueDate)}</span>` : ''}
                         </div>
@@ -1539,17 +1555,17 @@ function renderDebtsSection(container) {
                   </div>
                   ${d.note ? `<div class="hint" style="margin-bottom:6px;">${esc(d.note)}</div>` : ''}
                   <div class="goal-progress-track">
-                    <div class="goal-progress-fill" style="width:${d.pct}%;background:${isUtang ? 'var(--danger)' : 'var(--tabungan)'}"></div>
+                    <div class="goal-progress-fill" style="width:${d.pct}%;background:${isUtangTab ? 'var(--danger)' : 'var(--tabungan)'}"></div>
                   </div>
                   <div class="goal-amounts">
-                    <span>${isUtang ? 'Dibayar' : 'Diterima'} <strong>${formatIDR(d.paid)}</strong> (${d.pct}%)</span>
+                    <span>${isUtangTab ? 'Dibayar' : 'Diterima'} <strong>${formatIDR(d.paid)}</strong> (${d.pct}%)</span>
                     <span>Total ${formatIDR(d.total)}</span>
                   </div>
                   <div class="goal-eta-row">
                     <span>${d.isPaid ? 'Status: <strong>Lunas</strong>' : `Sisa (Carry-Over): <strong>${formatIDR(d.remaining)}</strong>`}</span>
                     ${
                       !d.isPaid
-                        ? `<button class="btn sm primary" data-pay-debt="${d.id}">${isUtang ? 'Bayar Cicilan' : 'Terima Bayaran'}</button>`
+                        ? `<button class="btn sm primary" data-pay-debt="${d.id}">${isUtangTab ? 'Bayar Cicilan' : 'Terima Bayaran'}</button>`
                         : `<span class="badge income inline-icon-text">${icon('check', 12)} Lunas</span>`
                     }
                   </div>
@@ -1572,27 +1588,34 @@ function renderDebtsSection(container) {
                 </div>`;
             })
             .join('')
-        : `<div class="card"><div class="empty-state">Belum ada catatan utang/piutang di filter ini.<br/>Klik <strong>+ Catat</strong> untuk mulai melacak utang atau piutang.</div></div>`
+        : `<div class="card"><div class="empty-state">Belum ada catatan ${isUtangTab ? 'utang' : 'piutang'} di filter ini.<br/>Klik <strong>${isUtangTab ? '+ Utang' : '+ Piutang'}</strong> untuk mulai mencatat.</div></div>`
     }
   `;
 
-  $('#btn-add-debt')?.addEventListener('click', () => openDebtModal(null));
-
-  container.querySelectorAll('[data-dfilter]').forEach((btn) => {
+  el.querySelectorAll('[data-debttab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.debtFilter = btn.dataset.dfilter;
-      renderDebtsSection(container);
+      state.debtTab = btn.dataset.debttab;
+      renderDebtsView();
     });
   });
 
-  container.querySelectorAll('[data-edit-debt]').forEach((btn) => {
+  $('#btn-add-debt')?.addEventListener('click', () => openDebtModal(null, state.debtTab));
+
+  el.querySelectorAll('[data-dsfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.debtStatusFilter = btn.dataset.dsfilter;
+      renderDebtsView();
+    });
+  });
+
+  el.querySelectorAll('[data-edit-debt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const d = state.debts.find((x) => x.id === btn.dataset.editDebt);
       if (d) openDebtModal(d);
     });
   });
 
-  container.querySelectorAll('[data-pay-debt]').forEach((btn) => {
+  el.querySelectorAll('[data-pay-debt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const d = state.debts.find((x) => x.id === btn.dataset.payDebt);
       if (d) openDebtPayModal(d);
@@ -2567,7 +2590,7 @@ function setDebtKind(kind) {
       : 'Catat juga uang yang dipinjamkan ini mengurangi Saldo (Pengeluaran) bulan ini';
 }
 
-function openDebtModal(debt = null) {
+function openDebtModal(debt = null, defaultKind = 'utang') {
   $('#modal-debt-title').textContent = debt ? 'Edit Utang / Piutang' : 'Catat Utang / Piutang';
   $('#debt-id').value = debt ? debt.id : '';
   $('#debt-person').value = debt ? debt.person : '';
@@ -2579,7 +2602,7 @@ function openDebtModal(debt = null) {
   $('#debt-init-tx-wrap').classList.toggle('hidden', Boolean(debt));
   $('#btn-delete-debt').classList.toggle('hidden', !debt);
 
-  setDebtKind(debt ? debt.kind : 'utang');
+  setDebtKind(debt ? debt.kind : defaultKind);
   openModalEl('modal-debt');
   setTimeout(() => $('#debt-person').focus(), 50);
 }

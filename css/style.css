@@ -1080,6 +1080,19 @@ button,
   z-index: 30;
 }
 
+.bottom-nav.five-col {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.fab-btn.floating {
+  position: fixed;
+  right: max(16px, calc(50% - 244px));
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  z-index: 35;
+  border-radius: 50%;
+}
+
 .nav-item {
   border: none;
   background: transparent;
