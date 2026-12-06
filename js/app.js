@@ -31,9 +31,11 @@ import { icon, PICKER_ICONS, resolveIconKey } from './icons.js';
 
 const state = {
   view: 'dashboard',
-  planTab: 'goals', // 'goals' | 'bills'
+  planTab: 'goals', // 'goals' | 'bills' | 'sim'
   debtTab: 'utang', // 'utang' | 'piutang'
   debtStatusFilter: 'active', // 'active' | 'paid' | 'all'
+  simItems: [], // sandbox simulation items (never touches real balance)
+  simIncludePlans: true,
   periodKey: null,
   transactions: [],
   categories: [],
@@ -332,9 +334,14 @@ function renderDashboard(s) {
     <div class="card hero-card ${heroClass}">
       <div class="hero-top">
         <span class="hero-label">${s.carryOverEnabled ? 'Total Saldo Sekarang' : `Saldo ${s.range.shortLabel}`}</span>
-        <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
-          ${icon('calendar', 12)} + Plan
-        </button>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-hero-sim" class="mode-switch-pill inline-icon-text" title="Simulasi iseng-iseng">
+            ${icon('sliders', 12)} Simulasi
+          </button>
+          <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
+            ${icon('calendar', 12)} + Plan
+          </button>
+        </div>
       </div>
       <div class="hero-amount">${formatIDR(s.totalSaldoSekarang)}</div>
       <div class="hero-sub">
@@ -610,6 +617,10 @@ function renderDashboard(s) {
     </div>
   `;
 
+  $('#btn-hero-sim')?.addEventListener('click', () => {
+    state.planTab = 'sim';
+    switchView('plan');
+  });
   $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-hero-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
@@ -1445,14 +1456,15 @@ function renderReport(s) {
 }
 
 // ==========================================
-// VIEW 4: RENCANA (Target Tabungan & Template Wajib)
+// VIEW 4: RENCANA (Target, Template Wajib, Simulasi Sandbox)
 // ==========================================
 function renderPlan(s) {
   const el = $('#view-plan');
   el.innerHTML = `
-    <div class="segmented" style="margin-bottom:12px;">
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="goals">${icon('target', 15)} Target Tabungan</button>
-      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="bills">${icon('calendar', 15)} Template Wajib</button>
+    <div class="segmented three-col" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="goals">${icon('target', 14)} Target</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="bills">${icon('calendar', 14)} Wajib</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;font-size:12px;" data-plantab="sim">${icon('sliders', 14)} Simulasi</button>
     </div>
     <div id="plan-subview"></div>
   `;
@@ -1466,9 +1478,157 @@ function renderPlan(s) {
 
   if (state.planTab === 'goals') {
     renderGoalsSection($('#plan-subview'));
+  } else if (state.planTab === 'sim') {
+    renderSimSandboxSection($('#plan-subview'), s);
   } else {
     renderBillsSection($('#plan-subview'), s);
   }
+}
+
+function renderSimSandboxSection(container, s) {
+  const baseSaldo = state.simIncludePlans ? s.projectedSaldo : s.totalSaldoSekarang;
+  const checkedItems = state.simItems.filter((it) => it.checked);
+  const simOut = checkedItems
+    .filter((it) => it.type === 'expense')
+    .reduce((sum, it) => sum + it.amount, 0);
+  const simIn = checkedItems
+    .filter((it) => it.type === 'income')
+    .reduce((sum, it) => sum + it.amount, 0);
+  const finalSaldo = baseSaldo + simIn - simOut;
+  const isEnough = finalSaldo >= 0;
+
+  container.innerHTML = `
+    <!-- Hasil Simulasi Real-Time -->
+    <div class="card hero-card ${isEnough ? '' : 'status-over'}">
+      <div class="hero-top">
+        <span class="hero-label">Simulasi Pengeluaran (Coretan)</span>
+        <span class="mode-switch-pill">${isEnough ? 'Memungkinkan' : 'Tidak Cukup'}</span>
+      </div>
+      <div class="hero-amount">${formatIDR(finalSaldo)}</div>
+      <div class="hero-sub">
+        <span>${
+          isEnough
+            ? `Estimasi sisa saldo jika semua item tercentang dijalankan.`
+            : `Saldo kamu masih kurang ${formatIDR(Math.abs(finalSaldo))} untuk semua rencana ini.`
+        }</span>
+      </div>
+      <div class="hero-formula">
+        <span>Saldo awal: ${formatShortIDR(baseSaldo)}</span>
+        ${simIn > 0 ? `<span>Simulasi masuk: +${formatShortIDR(simIn)}</span>` : ''}
+        <span>Simulasi keluar: -${formatShortIDR(simOut)}</span>
+      </div>
+    </div>
+
+    <!-- Form Tambah Item Simulasi -->
+    <div class="card">
+      <div class="card-header" style="margin-bottom:8px;">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('sliders', 16)} Tambah Rencana Iseng-Iseng</h2>
+          <p class="hint">Aman dicoba-coba — tidak mengubah saldo atau transaksi aslimu.</p>
+        </div>
+        ${state.simItems.length > 0 ? `<button type="button" class="btn sm danger" id="btn-sim-reset">Reset</button>` : ''}
+      </div>
+
+      ${
+        s.upcomingPlans.length > 0
+          ? `<label class="checkbox-row" style="margin-bottom:10px;font-size:12px;">
+               <input type="checkbox" id="sim-include-plans" ${state.simIncludePlans ? 'checked' : ''} />
+               <span>Hitung dari saldo setelah Plan Terjadwal (${formatIDR(s.projectedSaldo)})</span>
+             </label>`
+          : ''
+      }
+
+      <form id="form-sim-add" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:grid;grid-template-columns:108px 1fr;gap:8px;">
+          <select id="sim-add-type" style="padding:11px 8px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:15px;">
+            <option value="expense">- Keluar</option>
+            <option value="income">+ Masuk</option>
+          </select>
+          <input type="text" id="sim-add-name" maxlength="50" placeholder="Misal: Beli sepatu, Liburan..." style="padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:16px;" required />
+        </div>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="sim-add-amount" inputmode="numeric" autocomplete="off" placeholder="Nominal (contoh: 500.000)" style="flex:1;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);font-size:16px;" required />
+          <button type="submit" class="btn primary">+ Tambah</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Daftar Item Simulasi (Bisa Centang ON/OFF) -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Daftar Simulasi (${checkedItems.length}/${state.simItems.length} aktif)</h2>
+        <span class="hint">Centang untuk hitung</span>
+      </div>
+      ${
+        state.simItems.length > 0
+          ? `<div class="tx-list">
+              ${state.simItems
+                .map(
+                  (it) => `
+                  <div class="bill-item ${it.checked ? '' : 'paid'}" style="margin-bottom:0;">
+                    <label class="checkbox-row" style="flex:1;min-width:0;">
+                      <input type="checkbox" data-sim-toggle="${it.id}" ${it.checked ? 'checked' : ''} />
+                      <div style="min-width:0;">
+                        <div class="tx-name">${esc(it.name)}</div>
+                        <div class="hint">${it.type === 'income' ? 'Simulasi Masuk' : 'Simulasi Keluar'}</div>
+                      </div>
+                    </label>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <strong class="tx-amount ${it.type === 'income' ? 'income' : 'expense'}">${it.type === 'income' ? '+' : '-'}${formatIDR(it.amount)}</strong>
+                      <button type="button" class="close-btn" style="width:30px;height:30px;font-size:13px;" data-sim-del="${it.id}" aria-label="Hapus">✕</button>
+                    </div>
+                  </div>`
+                )
+                .join('')}
+            </div>`
+          : `<div class="empty-inline">Belum ada item simulasi.<br/>Tambahkan beberapa rencana pengeluaran/pemasukan di atas untuk tes apakah saldo sekarang cukup!</div>`
+      }
+    </div>
+  `;
+
+  bindMoneyInput($('#sim-add-amount'));
+
+  $('#sim-include-plans')?.addEventListener('change', (e) => {
+    state.simIncludePlans = e.target.checked;
+    renderSimSandboxSection(container, s);
+  });
+
+  $('#form-sim-add').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const type = $('#sim-add-type').value;
+    const name = $('#sim-add-name').value.trim();
+    const amount = parseMoneyInput($('#sim-add-amount').value);
+    if (!name || !amount || amount <= 0) return;
+
+    state.simItems.push({
+      id: generateId('sim'),
+      type,
+      name,
+      amount,
+      checked: true
+    });
+    renderSimSandboxSection(container, s);
+  });
+
+  $('#btn-sim-reset')?.addEventListener('click', () => {
+    state.simItems = [];
+    renderSimSandboxSection(container, s);
+  });
+
+  container.querySelectorAll('[data-sim-toggle]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const it = state.simItems.find((x) => x.id === cb.dataset.simToggle);
+      if (it) it.checked = cb.checked;
+      renderSimSandboxSection(container, s);
+    });
+  });
+
+  container.querySelectorAll('[data-sim-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.simItems = state.simItems.filter((x) => x.id !== btn.dataset.simDel);
+      renderSimSandboxSection(container, s);
+    });
+  });
 }
 
 // ==========================================
