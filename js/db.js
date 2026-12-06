@@ -18,6 +18,7 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_inc_other', name: 'Pemasukan Lain', icon: 'coins', group: 'income', color: '#14b8a6' },
 
   // Wajib (Needs)
+  { id: 'cat_istri', name: 'Bulanan Istri', icon: 'heart', group: 'wajib', color: '#2563eb' },
   { id: 'cat_makan', name: 'Makan Pokok', icon: 'utensils', group: 'wajib', color: '#2563eb' },
   { id: 'cat_kos', name: 'Kos / Cicilan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
   { id: 'cat_tagihan', name: 'Listrik / Air / WiFi', icon: 'zap', group: 'wajib', color: '#0284c7' },
@@ -108,9 +109,22 @@ export async function initDB() {
   }
 
   // Seed settings if missing
-  const settings = await getOne('settings', 'app');
+  let settings = await getOne('settings', 'app');
   if (!settings) {
-    await putOne('settings', { ...DEFAULT_SETTINGS });
+    settings = { ...DEFAULT_SETTINGS, seededCatIstri: true };
+    await putOne('settings', settings);
+  } else if (!settings.seededCatIstri) {
+    const hasIstri = existingCats.some((c) => c.id === 'cat_istri');
+    if (!hasIstri) {
+      await putOne('categories', {
+        id: 'cat_istri',
+        name: 'Bulanan Istri',
+        icon: 'heart',
+        group: 'wajib',
+        color: '#2563eb'
+      });
+    }
+    await putOne('settings', { ...settings, seededCatIstri: true });
   }
 }
 
