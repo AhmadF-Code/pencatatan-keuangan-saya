@@ -1672,12 +1672,12 @@ function populateTxGoalSelect(type, selectedGoalId = '') {
 }
 
 function updateTxTemplateVisibility() {
-  const isEditing = Boolean($('#tx-id').value);
+  const id = $('#tx-id').value;
+  const isEditing = Boolean(id);
   const isSavingDeposit = currentTxType === 'saving' && currentSavingDir === 'deposit';
   const isSavingWithdraw = currentTxType === 'saving' && currentSavingDir === 'withdraw';
   const showSaveTpl =
-    !isEditing &&
-    (isSavingDeposit || (currentTxType === 'expense' && currentTxNature === 'wajib'));
+    isSavingDeposit || (currentTxType === 'expense' && currentTxNature === 'wajib');
   $('#tx-template-wrap').classList.toggle('hidden', !showSaveTpl);
   if (!showSaveTpl) $('#tx-save-template').checked = false;
 
@@ -1744,7 +1744,10 @@ function openTxModal(tx = null) {
   $('#tx-amount').value = tx ? formatMoneyInput(tx.amount) : '';
   $('#tx-date').value = tx ? tx.date : toISODate(new Date());
   $('#tx-note').value = tx ? tx.note || '' : '';
-  $('#tx-save-template').checked = false;
+  const alreadyLinkedBill = Boolean(
+    tx?.billId && state.bills.some((b) => b.id === tx.billId)
+  );
+  $('#tx-save-template').checked = alreadyLinkedBill;
   $('#btn-delete-tx').classList.toggle('hidden', !tx);
 
   const isLegacySaving = tx && tx.type === 'expense' && tx.nature === 'tabungan';
@@ -2420,21 +2423,25 @@ async function boot() {
 
     let billId = existing?.billId;
     let billPeriod = existing?.billPeriod;
-
-    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense OR Saving deposit
-    if (
-      !existing &&
+    const hasExistingBill = Boolean(billId && state.bills.some((b) => b.id === billId));
+    const canBeTemplate =
       !isWithdraw &&
-      (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib')) &&
-      $('#tx-save-template').checked
-    ) {
+      (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib'));
+    const wantTemplate = canBeTemplate && $('#tx-save-template').checked;
+
+    if (wantTemplate) {
       const cat = state.categories.find((c) => c.id === categoryId);
       const dayNum = Math.max(1, Math.min(28, Number((dateVal || '').split('-')[2]) || 1));
-      billId = generateId('bill');
-      billPeriod = state.periodKey;
+      if (!hasExistingBill) {
+        billId = generateId('bill');
+        billPeriod = state.periodKey;
+      }
       await putOne('bills', {
         id: billId,
-        name: noteVal || cat?.name || (currentTxType === 'saving' ? 'Tabungan Wajib' : 'Pengeluaran Wajib'),
+        name:
+          noteVal ||
+          cat?.name ||
+          (currentTxType === 'saving' ? 'Tabungan Wajib' : 'Pengeluaran Wajib'),
         amount,
         categoryId,
         kind: currentTxType === 'saving' ? 'saving' : 'wajib',
@@ -2442,6 +2449,11 @@ async function boot() {
         dueDay: dayNum,
         active: true
       });
+    } else if (hasExistingBill && (!canBeTemplate || !$('#tx-save-template').checked)) {
+      // User unchecked "Jadikan template wajib bulanan" while editing
+      await deleteOne('bills', billId);
+      billId = undefined;
+      billPeriod = undefined;
     }
 
     // Reverse previous goal impact if editing
