@@ -18,3 +18,4 @@ Aplikasi Progressive Web App (PWA) ringan berbasis **HTML, CSS, dan Vanilla Java
 2. Pada **Build and deployment → Source**, pilih **Deploy from a branch**.
 3. Pilih branch **`main`** dan folder **`/ (root)`**, lalu klik **Save**.
 4. Akses di `https://ahmadf-code.github.io/pencatatan-keuangan-saya/` lewat browser HP, lalu pilih **Add to Home Screen / Install App**.
+
