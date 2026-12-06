@@ -56,9 +56,6 @@ html,
 body {
   margin: 0;
   padding: 0;
-  height: auto;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   -webkit-text-size-adjust: 100%;
 }
 
