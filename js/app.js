@@ -753,7 +753,7 @@ function renderTransactions(s) {
         )
         .join('')}
     </div>
-    <div class="card">
+    <div class="card" id="tx-list-container">
       ${
         filtered.length > 0
           ? `<div class="tx-list">${filtered.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
@@ -764,10 +764,27 @@ function renderTransactions(s) {
 
   $('#tx-search-input').addEventListener('input', (e) => {
     state.txSearch = e.target.value;
-    renderTransactions(s);
-    const inp = $('#tx-search-input');
-    inp.focus();
-    inp.setSelectionRange(inp.value.length, inp.value.length);
+    const q = state.txSearch.trim().toLowerCase();
+    const list = s.transactions.filter((tx) => {
+      const isWithdraw = tx.type === 'saving_withdraw';
+      const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+      if (state.txFilter === 'income' && tx.type !== 'income') return false;
+      if (state.txFilter === 'wajib' && !(tx.type === 'expense' && tx.nature === 'wajib')) return false;
+      if (state.txFilter === 'jajan' && !(tx.type === 'expense' && !isSaving && tx.nature !== 'wajib')) return false;
+      if (state.txFilter === 'tabungan' && !(isSaving || isWithdraw)) return false;
+      if (q) {
+        const cat = catMap.get(tx.categoryId);
+        const hay = `${tx.note || ''} ${cat?.name || ''} ${tx.date}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const box = $('#tx-list-container');
+    box.innerHTML =
+      list.length > 0
+        ? `<div class="tx-list">${list.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+        : `<div class="empty-state">Tidak ada transaksi yang cocok di periode ini.</div>`;
+    bindTxItemClicks(box);
   });
 
   el.querySelectorAll('.filter-chip').forEach((btn) => {
@@ -2636,27 +2653,11 @@ function openSettingsModal() {
   const body = $('#settings-body');
 
   body.innerHTML = `
-    <!-- Budget Mode -->
+    <!-- Limit Budget Shortcut -->
     <div class="settings-section">
-      <h3 class="inline-icon-text">${icon('sliders', 15)} Mode Hitung "Sisa Boleh Jajan"</h3>
-      <div class="segmented" id="set-mode-switch">
-        <button type="button" class="seg-btn inline-icon-text ${s.budgetMode === 'auto' ? 'active' : ''}" style="justify-content:center;" data-mode="auto">${icon('zap', 14)} Otomatis</button>
-        <button type="button" class="seg-btn inline-icon-text ${s.budgetMode === 'manual' ? 'active' : ''}" style="justify-content:center;" data-mode="manual">${icon('edit', 14)} Manual</button>
-      </div>
-      <p class="hint">
-        <strong>Otomatis:</strong> Pemasukan − Wajib − Tagihan belum bayar − Target Tabungan.<br/>
-        <strong>Manual:</strong> Pakai angka budget jajan tetap yang kamu tentukan sendiri.
-      </p>
-
-      <div class="field">
-        <label for="set-manual-budget">Budget Jajan Manual / Bulan (Rp)</label>
-        <input type="text" id="set-manual-budget" inputmode="numeric" autocomplete="off" data-money="true" value="${formatMoneyInput(s.manualJajanBudget)}" />
-      </div>
-
-      <div class="field">
-        <label for="set-savings-target">Target Tabungan / Bulan untuk Mode Otomatis (Rp)</label>
-        <input type="text" id="set-savings-target" inputmode="numeric" autocomplete="off" data-money="true" value="${formatMoneyInput(s.savingsTarget)}" />
-      </div>
+      <h3 class="inline-icon-text">${icon('gauge', 15)} Limit Budget per Kategori</h3>
+      <p class="hint">Pasang batas pengeluaran bulanan untuk tiap kategori agar langsung tahu mana yang aman atau miss.</p>
+      <button type="button" id="btn-set-open-budgets" class="btn">Atur Limit Budget Kategori</button>
     </div>
 
     <!-- Cycle & Theme -->
@@ -2732,30 +2733,17 @@ function openSettingsModal() {
     });
   });
 
-  bindMoneyInput($('#set-manual-budget'));
-  bindMoneyInput($('#set-savings-target'));
-
-  let selectedMode = s.budgetMode;
-  body.querySelectorAll('#set-mode-switch .seg-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectedMode = btn.dataset.mode;
-      body.querySelectorAll('#set-mode-switch .seg-btn').forEach((b) =>
-        b.classList.toggle('active', b.dataset.mode === selectedMode)
-      );
-    });
+  $('#btn-set-open-budgets')?.addEventListener('click', () => {
+    closeModal('modal-settings');
+    openBudgetsModal();
   });
 
   $('#btn-save-settings').addEventListener('click', async () => {
-    const manualJajanBudget = Math.max(0, parseMoneyInput($('#set-manual-budget').value));
-    const savingsTarget = Math.max(0, parseMoneyInput($('#set-savings-target').value));
     const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
     const carryOverEnabled = $('#set-carry-over').checked;
     const theme = $('#set-theme').value;
 
     state.settings = await saveSettings({
-      budgetMode: selectedMode,
-      manualJajanBudget,
-      savingsTarget,
       cycleStartDay,
       carryOverEnabled,
       theme
@@ -3090,6 +3078,18 @@ async function boot() {
         existing.type === 'saving' || (existing.type === 'expense' && existing.nature === 'tabungan');
       const reverseDelta = wasSaving ? -(Number(existing.amount) || 0) : Number(existing.amount) || 0;
       await adjustGoalBalance(existing.goalId, reverseDelta);
+    }
+
+    // Reverse debt/receivable payment if this transaction came from Bayar Cicilan / Terima Bayaran
+    if (existing) {
+      for (const d of state.debts) {
+        const payMatch = (d.payments || []).find((p) => p.txId === existing.id);
+        if (payMatch) {
+          const nextPays = (d.payments || []).filter((p) => p.txId !== existing.id);
+          const nextPaid = Math.max(0, (Number(d.paidAmount) || 0) - (Number(payMatch.amount) || 0));
+          await putOne('debts', { ...d, paidAmount: nextPaid, payments: nextPays });
+        }
+      }
     }
 
     // If linked to a recurring Wajib template, ask whether to also delete the template
