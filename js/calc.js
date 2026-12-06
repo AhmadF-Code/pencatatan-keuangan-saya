@@ -1,0 +1,385 @@
+// Financial Calculation Engine — Cycle Dates, Safe-to-Spend, Breakdown & Trends
+
+const MONTH_NAMES_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const MONTH_SHORT_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+];
+
+export function formatIDR(amount) {
+  const n = Math.round(Number(amount) || 0);
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}Rp ${abs}`;
+}
+
+export function formatShortIDR(amount) {
+  const n = Math.abs(Number(amount) || 0);
+  const sign = amount < 0 ? '-' : '';
+  if (n >= 1_000_000) {
+    const val = (n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1).replace('.', ',');
+    return `${sign}Rp${val}jt`;
+  }
+  if (n >= 1_000) {
+    const val = Math.round(n / 1_000);
+    return `${sign}Rp${val}rb`;
+  }
+  return `${sign}Rp${Math.round(n)}`;
+}
+
+export function toISODate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseISODate(str) {
+  const [y, m, d] = str.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function formatDateID(isoDate) {
+  if (!isoDate) return '';
+  const d = parseISODate(isoDate);
+  return `${d.getDate()} ${MONTH_SHORT_ID[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function getCurrentPeriodKey(cycleStartDay = 1, now = new Date()) {
+  const day = now.getDate();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1; // 1..12
+
+  if (cycleStartDay > 1 && day >= cycleStartDay) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+export function shiftPeriodKey(periodKey, deltaMonths) {
+  const [y, m] = periodKey.split('-').map(Number);
+  const d = new Date(y, m - 1 + deltaMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getPeriodRange(periodKey, cycleStartDay = 1) {
+  const [year, month] = periodKey.split('-').map(Number); // month 1..12
+  const startDay = Math.max(1, Math.min(28, Number(cycleStartDay) || 1));
+
+  let startDate;
+  let endDate;
+
+  if (startDay === 1) {
+    startDate = new Date(year, month - 1, 1);
+    endDate = new Date(year, month, 0);
+  } else {
+    startDate = new Date(year, month - 2, startDay);
+    endDate = new Date(year, month - 1, startDay - 1);
+  }
+
+  return {
+    periodKey,
+    label: `${MONTH_NAMES_ID[month - 1]} ${year}`,
+    shortLabel: `${MONTH_SHORT_ID[month - 1]} ${year}`,
+    startISO: toISODate(startDate),
+    endISO: toISODate(endDate),
+    rangeLabel:
+      startDay === 1
+        ? `${MONTH_NAMES_ID[month - 1]} ${year}`
+        : `${startDate.getDate()} ${MONTH_SHORT_ID[startDate.getMonth()]} – ${endDate.getDate()} ${MONTH_SHORT_ID[endDate.getMonth()]} ${endDate.getFullYear()}`,
+    startDate,
+    endDate
+  };
+}
+
+export function calculatePeriodSummary({
+  periodKey,
+  transactions = [],
+  bills = [],
+  categories = [],
+  settings = {},
+  now = new Date()
+}) {
+  const cycleStartDay = Number(settings.cycleStartDay) || 1;
+  const range = getPeriodRange(periodKey, cycleStartDay);
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const periodTx = transactions
+    .filter((tx) => tx.date >= range.startISO && tx.date <= range.endISO)
+    .sort((a, b) => (b.date === a.date ? (b.createdAt || 0) - (a.createdAt || 0) : b.date.localeCompare(a.date)));
+
+  let totalIncome = 0;
+  let totalWajib = 0;
+  let totalJajan = 0;
+  let totalTabungan = 0;
+
+  const categoryTotals = new Map();
+
+  for (const tx of periodTx) {
+    const amt = Number(tx.amount) || 0;
+    if (tx.type === 'income') {
+      totalIncome += amt;
+    } else {
+      const nature = tx.nature || catMap.get(tx.categoryId)?.group || 'jajan';
+      if (nature === 'wajib') totalWajib += amt;
+      else if (nature === 'tabungan') totalTabungan += amt;
+      else totalJajan += amt;
+
+      const cat = catMap.get(tx.categoryId) || {
+        id: tx.categoryId || 'other',
+        name: 'Lainnya',
+        icon: '📌',
+        group: nature,
+        color: '#64748b'
+      };
+      const key = `${cat.id}__${nature}`;
+      const prev = categoryTotals.get(key) || {
+        categoryId: cat.id,
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.color,
+        nature,
+        amount: 0,
+        count: 0
+      };
+      prev.amount += amt;
+      prev.count += 1;
+      categoryTotals.set(key, prev);
+    }
+  }
+
+  // Routine bills status for this period
+  const paidBillIds = new Set(
+    periodTx
+      .filter((tx) => tx.billId && (!tx.billPeriod || tx.billPeriod === periodKey))
+      .map((tx) => tx.billId)
+  );
+
+  const activeBills = bills.filter((b) => b.active !== false);
+  const billsStatus = activeBills.map((bill) => {
+    const isPaid = paidBillIds.has(bill.id);
+    return { ...bill, isPaid };
+  });
+
+  const unpaidBills = billsStatus.filter((b) => !b.isPaid);
+  const unpaidBillsTotal = unpaidBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+  const paidBillsTotal = billsStatus
+    .filter((b) => b.isPaid)
+    .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+
+  const totalExpense = totalWajib + totalJajan; // actual consumption spending
+  const totalOutflow = totalWajib + totalJajan + totalTabungan;
+  const cashflow = totalIncome - totalOutflow;
+
+  // Sisa Boleh Jajan calculation (Switchable Auto vs Manual)
+  const budgetMode = settings.budgetMode === 'manual' ? 'manual' : 'auto';
+  const savingsTarget = Number(settings.savingsTarget) || 0;
+  const manualAllowance = Number(settings.manualJajanBudget) || 0;
+
+  // In Auto mode: Income - Wajib paid - Unpaid routine bills - Target savings
+  const autoAllowanceRaw = totalIncome - totalWajib - unpaidBillsTotal - savingsTarget;
+  const jajanAllowance = budgetMode === 'manual' ? manualAllowance : autoAllowanceRaw;
+  const sisaJajan = jajanAllowance - totalJajan;
+
+  const jajanUsedPct =
+    jajanAllowance > 0
+      ? Math.round((totalJajan / jajanAllowance) * 100)
+      : totalJajan > 0
+        ? 100
+        : 0;
+
+  // Days calculation for daily safe allowance
+  const todayISO = toISODate(now);
+  const msPerDay = 86400000;
+  const totalDays = Math.round((range.endDate - range.startDate) / msPerDay) + 1;
+  let daysLeft = 0;
+  if (todayISO < range.startISO) {
+    daysLeft = totalDays;
+  } else if (todayISO > range.endISO) {
+    daysLeft = 0;
+  } else {
+    const todayDate = parseISODate(todayISO);
+    daysLeft = Math.round((range.endDate - todayDate) / msPerDay) + 1;
+  }
+
+  const dailySafeJajan = daysLeft > 0 && sisaJajan > 0 ? Math.floor(sisaJajan / daysLeft) : 0;
+
+  let jajanStatus = 'safe';
+  if (budgetMode === 'auto' && totalIncome === 0) {
+    jajanStatus = 'no-income';
+  } else if (sisaJajan < 0) {
+    jajanStatus = 'over';
+  } else if (jajanAllowance > 0 && sisaJajan / jajanAllowance < 0.25) {
+    jajanStatus = 'warning';
+  }
+
+  // Category breakdown sorted descending
+  const breakdown = Array.from(categoryTotals.values()).sort((a, b) => b.amount - a.amount);
+
+  // Daily trend across the period
+  const dailyMap = new Map();
+  for (let i = 0; i < totalDays; i++) {
+    const d = new Date(range.startDate.getFullYear(), range.startDate.getMonth(), range.startDate.getDate() + i);
+    const iso = toISODate(d);
+    dailyMap.set(iso, { date: iso, dayLabel: String(d.getDate()), wajib: 0, jajan: 0, tabungan: 0, total: 0 });
+  }
+
+  for (const tx of periodTx) {
+    if (tx.type !== 'expense') continue;
+    const entry = dailyMap.get(tx.date);
+    if (!entry) continue;
+    const amt = Number(tx.amount) || 0;
+    const nature = tx.nature || catMap.get(tx.categoryId)?.group || 'jajan';
+    if (nature === 'wajib') {
+      entry.wajib += amt;
+      entry.total += amt;
+    } else if (nature === 'jajan') {
+      entry.jajan += amt;
+      entry.total += amt;
+    } else {
+      entry.tabungan += amt;
+    }
+  }
+
+  const dailyTrend = Array.from(dailyMap.values());
+  const peakDay = dailyTrend.reduce((max, d) => (d.total > (max?.total || 0) ? d : max), null);
+
+  // Ratios
+  const wajibRatio = totalExpense > 0 ? Math.round((totalWajib / totalExpense) * 100) : 0;
+  const jajanRatio = totalExpense > 0 ? 100 - wajibRatio : 0;
+  const jajanOfIncomePct = totalIncome > 0 ? Math.round((totalJajan / totalIncome) * 100) : null;
+
+  return {
+    range,
+    transactions: periodTx,
+    totalIncome,
+    totalWajib,
+    totalJajan,
+    totalTabungan,
+    totalExpense,
+    totalOutflow,
+    cashflow,
+    budgetMode,
+    savingsTarget,
+    manualAllowance,
+    autoAllowanceRaw,
+    jajanAllowance,
+    sisaJajan,
+    jajanUsedPct,
+    jajanStatus,
+    daysLeft,
+    totalDays,
+    dailySafeJajan,
+    billsStatus,
+    unpaidBillsTotal,
+    paidBillsTotal,
+    unpaidBillsCount: unpaidBills.length,
+    breakdown,
+    dailyTrend,
+    peakDay,
+    wajibRatio,
+    jajanRatio,
+    jajanOfIncomePct
+  };
+}
+
+export function calcPctChange(current, previous) {
+  if (!previous || previous === 0) {
+    return current > 0 ? null : 0;
+  }
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+export function buildCSV(transactions, categories) {
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const header = ['Tanggal', 'Tipe', 'Sifat', 'Kategori', 'Nominal', 'Catatan'];
+  const rows = transactions.map((tx) => {
+    const cat = catMap.get(tx.categoryId);
+    const tipe = tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+    const sifat =
+      tx.type === 'income'
+        ? 'Pemasukan'
+        : tx.nature === 'wajib'
+          ? 'Wajib'
+          : tx.nature === 'tabungan'
+            ? 'Tabungan'
+            : 'Jajan';
+    const note = (tx.note || '').replace(/"/g, '""');
+    return [tx.date, tipe, sifat, `"${cat ? cat.name : 'Lainnya'}"`, tx.amount, `"${note}"`].join(',');
+  });
+  return '\uFEFF' + [header.join(','), ...rows].join('\n');
+}
+
+export function formatDurationID(totalMonths) {
+  if (totalMonths <= 0) return 'Tercapai';
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  if (years > 0 && months > 0) return `${years} thn ${months} bln`;
+  if (years > 0) return `${years} tahun`;
+  return `${months} bulan`;
+}
+
+export function calculateGoalProjection(goal, overrideMonthly = null, now = new Date()) {
+  const target = Math.max(0, Number(goal.targetAmount) || 0);
+  const saved = Math.max(0, Number(goal.savedAmount) || 0);
+  const remaining = Math.max(0, target - saved);
+  const monthly =
+    overrideMonthly !== null && overrideMonthly !== undefined
+      ? Math.max(0, Number(overrideMonthly) || 0)
+      : Math.max(0, Number(goal.monthlyPlan) || 0);
+
+  const pct = target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
+  const achieved = target > 0 && remaining === 0;
+
+  if (achieved) {
+    return {
+      target,
+      saved,
+      remaining: 0,
+      monthly,
+      pct: 100,
+      achieved: true,
+      monthsNeeded: 0,
+      durationLabel: 'Target tercapai',
+      etaLabel: 'Selesai'
+    };
+  }
+
+  if (monthly <= 0) {
+    return {
+      target,
+      saved,
+      remaining,
+      monthly: 0,
+      pct,
+      achieved: false,
+      monthsNeeded: null,
+      durationLabel: 'Belum ada rencana bulanan',
+      etaLabel: '-'
+    };
+  }
+
+  const monthsNeeded = Math.ceil(remaining / monthly);
+  const etaDate = new Date(now.getFullYear(), now.getMonth() + monthsNeeded, 1);
+  const etaLabel = `${MONTH_SHORT_ID[etaDate.getMonth()]} ${etaDate.getFullYear()}`;
+
+  return {
+    target,
+    saved,
+    remaining,
+    monthly,
+    pct,
+    achieved: false,
+    monthsNeeded,
+    durationLabel: formatDurationID(monthsNeeded),
+    etaLabel
+  };
+}

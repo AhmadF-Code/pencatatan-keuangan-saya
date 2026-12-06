@@ -1,0 +1,1704 @@
+// DompetKu PWA — Main UI Controller
+import {
+  initDB,
+  getAll,
+  putOne,
+  deleteOne,
+  getSettings,
+  saveSettings,
+  generateId,
+  exportBackup,
+  importBackup,
+  resetAllData
+} from './db.js';
+
+import {
+  formatIDR,
+  formatShortIDR,
+  toISODate,
+  formatDateID,
+  getCurrentPeriodKey,
+  shiftPeriodKey,
+  calculatePeriodSummary,
+  calcPctChange,
+  buildCSV,
+  calculateGoalProjection
+} from './calc.js';
+
+import { renderDonutChart, renderDailyBarChart } from './charts.js';
+import { icon, PICKER_ICONS, resolveIconKey } from './icons.js';
+
+const state = {
+  view: 'dashboard',
+  planTab: 'goals', // 'goals' | 'bills'
+  periodKey: null,
+  transactions: [],
+  categories: [],
+  bills: [],
+  goals: [],
+  settings: null,
+  txFilter: 'all', // all | wajib | jajan | tabungan | income
+  txSearch: '',
+  reportFilter: 'all', // all | wajib | jajan
+  openSimGoalId: null,
+  simOverrides: {},
+  deferredPrompt: null
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+function esc(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+}
+
+function updateOnlineBadge() {
+  const badge = $('#offline-badge');
+  if (navigator.onLine) {
+    badge.textContent = 'Offline Ready';
+    badge.className = 'status-pill online';
+  } else {
+    badge.textContent = 'Mode Offline';
+    badge.className = 'status-pill offline';
+  }
+}
+
+async function loadAllData() {
+  const [transactions, categories, bills, goals, settings] = await Promise.all([
+    getAll('transactions'),
+    getAll('categories'),
+    getAll('bills'),
+    getAll('goals'),
+    getSettings()
+  ]);
+  state.transactions = transactions;
+  state.categories = categories;
+  state.bills = bills;
+  state.goals = goals;
+  state.settings = settings;
+  if (!state.periodKey) {
+    state.periodKey = getCurrentPeriodKey(settings.cycleStartDay);
+  }
+  applyTheme(settings.theme);
+}
+
+function getSummary(periodKey = state.periodKey) {
+  return calculatePeriodSummary({
+    periodKey,
+    transactions: state.transactions,
+    bills: state.bills,
+    categories: state.categories,
+    settings: state.settings
+  });
+}
+
+function renderAll() {
+  const summary = getSummary();
+  $('#period-label').textContent = summary.range.label;
+  $('#period-sub').textContent =
+    state.settings.cycleStartDay > 1 ? summary.range.rangeLabel : '';
+
+  if (state.view === 'dashboard') renderDashboard(summary);
+  if (state.view === 'transactions') renderTransactions(summary);
+  if (state.view === 'report') renderReport(summary);
+  if (state.view === 'plan') renderPlan(summary);
+}
+
+// ==========================================
+// VIEW 1: DASHBOARD
+// ==========================================
+function renderDashboard(s) {
+  const el = $('#view-dashboard');
+  const heroClass =
+    s.jajanStatus === 'over'
+      ? 'status-over'
+      : s.jajanStatus === 'warning'
+        ? 'status-warning'
+        : '';
+
+  const modeLabel =
+    s.budgetMode === 'auto'
+      ? `${icon('zap', 13)} Otomatis`
+      : `${icon('edit', 13)} Manual`;
+  const progressPct = Math.min(100, Math.max(0, s.jajanUsedPct));
+
+  let heroHeadline = formatIDR(s.sisaJajan);
+  let heroSub = '';
+
+  if (s.jajanStatus === 'no-income') {
+    heroHeadline = 'Rp 0';
+    heroSub = `<span>Catat pemasukan dulu agar jatah otomatis terhitung, atau klik tombol mode untuk pakai Budget Manual.</span>`;
+  } else if (s.sisaJajan < 0) {
+    heroSub = `<span class="inline-icon-text">${icon('alertTriangle', 14)} Overbudget jajan ${formatIDR(Math.abs(s.sisaJajan))} dari jatah ${formatIDR(s.jajanAllowance)}</span>`;
+  } else {
+    const dailyInfo =
+      s.daysLeft > 0
+        ? `<span>Aman <strong>${formatIDR(s.dailySafeJajan)} / hari</strong> (${s.daysLeft} hari lagi)</span>`
+        : `<span>Periode selesai • Hemat ${formatIDR(s.sisaJajan)}</span>`;
+    heroSub = `<span>Terpakai ${formatIDR(s.totalJajan)} dari ${formatIDR(s.jajanAllowance)}</span>${dailyInfo}`;
+  }
+
+  const formulaHtml =
+    s.budgetMode === 'auto'
+      ? `<div class="hero-formula">
+           <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
+           <span>Wajib: -${formatShortIDR(s.totalWajib)}</span>
+           ${s.unpaidBillsTotal > 0 ? `<span>Tagihan blm bayar: -${formatShortIDR(s.unpaidBillsTotal)}</span>` : ''}
+           ${s.savingsTarget > 0 ? `<span>Target nabung: -${formatShortIDR(s.savingsTarget)}</span>` : ''}
+         </div>`
+      : `<div class="hero-formula">
+           <span>Budget manual: ${formatIDR(s.manualAllowance)} / bulan</span>
+           <span>(Ubah nominal di Pengaturan)</span>
+         </div>`;
+
+  const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
+  const recentTx = s.transactions.slice(0, 5);
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  el.innerHTML = `
+    <!-- Hero Safe-to-Spend -->
+    <div class="card hero-card ${heroClass}">
+      <div class="hero-top">
+        <span class="hero-label">Sisa Boleh Jajan</span>
+        <button id="btn-quick-mode" class="mode-switch-pill inline-icon-text" title="Ganti Mode Hitung Jatah Jajan">
+          ${modeLabel} ${icon('arrowLeftRight', 12)}
+        </button>
+      </div>
+      <div class="hero-amount">${heroHeadline}</div>
+      <div class="hero-sub">${heroSub}</div>
+      <div class="hero-progress-track">
+        <div class="hero-progress-fill" style="width: ${progressPct}%"></div>
+      </div>
+      <div class="hero-foot">
+        <span>Jajan terpakai: ${s.jajanUsedPct}%</span>
+        <span>${s.budgetMode === 'auto' ? 'Safe-to-Spend' : 'Budget Manual'}</span>
+      </div>
+      ${formulaHtml}
+    </div>
+
+    <!-- 3 Key Numbers -->
+    <div class="summary-grid">
+      <div class="stat-box">
+        <span class="stat-label">Pemasukan</span>
+        <span class="stat-val income">${formatShortIDR(s.totalIncome)}</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Wajib</span>
+        <span class="stat-val wajib">${formatShortIDR(s.totalWajib)}</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Jajan</span>
+        <span class="stat-val jajan">${formatShortIDR(s.totalJajan)}</span>
+      </div>
+    </div>
+
+    <!-- Wajib vs Jajan Bar -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Rasio Wajib vs Jajan</h2>
+        <span class="badge ${s.jajanRatio > 40 ? 'danger' : 'jajan'}">Jajan ${s.jajanRatio}%</span>
+      </div>
+      ${
+        s.totalExpense > 0
+          ? `
+        <div class="ratio-bar">
+          <div class="ratio-seg wajib" style="width:${s.wajibRatio}%"></div>
+          <div class="ratio-seg jajan" style="width:${s.jajanRatio}%"></div>
+        </div>
+        <div class="legend-row">
+          <span class="legend-item"><span class="dot" style="background:var(--wajib)"></span>Wajib ${s.wajibRatio}% (${formatShortIDR(s.totalWajib)})</span>
+          <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan ${s.jajanRatio}% (${formatShortIDR(s.totalJajan)})</span>
+          ${s.totalTabungan > 0 ? `<span class="legend-item"><span class="dot" style="background:var(--tabungan)"></span>Tabungan (${formatShortIDR(s.totalTabungan)})</span>` : ''}
+        </div>`
+          : `<div class="empty-inline">Belum ada pengeluaran di periode ini.</div>`
+      }
+    </div>
+
+    <!-- Unpaid Bills Reminder -->
+    ${
+      s.unpaidBillsCount > 0
+        ? `
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <div class="card-title inline-icon-text">${icon('calendar', 15)} ${s.unpaidBillsCount} Tagihan Wajib Belum Dibayar</div>
+          <div class="hint">Total ${formatIDR(s.unpaidBillsTotal)} (sudah diamankan di mode Otomatis)</div>
+        </div>
+        <button class="btn sm primary" id="btn-goto-bills">Lihat</button>
+      </div>`
+        : ''
+    }
+
+    <!-- Savings Goals Preview -->
+    ${
+      state.goals.length > 0
+        ? `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title inline-icon-text">${icon('target', 16)} Target Tabungan (${state.goals.length})</h2>
+          <button class="btn sm" id="btn-goto-goals">Simulasi</button>
+        </div>
+        <div class="breakdown-list">
+          ${state.goals
+            .slice(0, 2)
+            .map((g) => {
+              const p = calculateGoalProjection(g);
+              return `
+                <div class="breakdown-row">
+                  <div class="breakdown-top">
+                    <span class="breakdown-name">${icon(g.icon || 'target', 16)} ${esc(g.name)}</span>
+                    <span class="hint">${p.achieved ? 'Tercapai' : `± ${p.durationLabel} (${p.etaLabel})`}</span>
+                  </div>
+                  <div class="breakdown-bar-track">
+                    <div class="breakdown-bar-fill" style="width:${p.pct}%;background:var(--tabungan)"></div>
+                  </div>
+                  <div class="goal-amounts">
+                    <span>${formatShortIDR(p.saved)} / ${formatShortIDR(p.target)}</span>
+                    <strong>${p.pct}%</strong>
+                  </div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+      </div>`
+        : ''
+    }
+
+    <!-- Top 3 Pengeluaran -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Top 3 Pengeluaran Bulan Ini</h2>
+        <button class="btn sm" id="btn-goto-report">Detail Report</button>
+      </div>
+      ${
+        topCategories.length > 0
+          ? `<div class="breakdown-list">
+              ${topCategories
+                .map((b) => {
+                  const pct = s.totalExpense > 0 ? Math.round((b.amount / s.totalExpense) * 100) : 0;
+                  return `
+                    <div class="breakdown-row">
+                      <div class="breakdown-top">
+                        <span class="breakdown-name">${icon(b.icon, 16)} ${esc(b.name)} <span class="badge ${b.nature}">${b.nature}</span></span>
+                        <span><strong>${formatIDR(b.amount)}</strong> (${pct}%)</span>
+                      </div>
+                      <div class="breakdown-bar-track">
+                        <div class="breakdown-bar-fill" style="width:${pct}%;background:${b.nature === 'wajib' ? 'var(--wajib)' : 'var(--jajan)'}"></div>
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>`
+          : `<div class="empty-inline">Catat pengeluaran pertamamu dengan tombol <strong>+</strong> di bawah.</div>`
+      }
+    </div>
+
+    <!-- Recent Transactions -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Transaksi Terbaru</h2>
+        <button class="btn sm" id="btn-goto-tx">Semua</button>
+      </div>
+      ${
+        recentTx.length > 0
+          ? `<div class="tx-list">${recentTx.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+          : `<div class="empty-inline">Belum ada transaksi bulan ini.</div>`
+      }
+    </div>
+  `;
+
+  $('#btn-quick-mode')?.addEventListener('click', async () => {
+    const nextMode = state.settings.budgetMode === 'auto' ? 'manual' : 'auto';
+    state.settings = await saveSettings({ budgetMode: nextMode });
+    showToast(nextMode === 'auto' ? 'Mode Jatah Jajan: Otomatis (Safe-to-Spend)' : 'Mode Jatah Jajan: Manual');
+    renderAll();
+  });
+
+  $('#btn-goto-bills')?.addEventListener('click', () => {
+    state.planTab = 'bills';
+    switchView('plan');
+  });
+  $('#btn-goto-goals')?.addEventListener('click', () => {
+    state.planTab = 'goals';
+    switchView('plan');
+  });
+  $('#btn-goto-report')?.addEventListener('click', () => switchView('report'));
+  $('#btn-goto-tx')?.addEventListener('click', () => switchView('transactions'));
+  bindTxItemClicks(el);
+}
+
+function renderTxItem(tx, catMap) {
+  const cat = catMap.get(tx.categoryId) || { name: 'Lainnya', icon: 'tag' };
+  const badgeType = tx.type === 'income' ? 'income' : tx.nature || 'jajan';
+  const badgeText =
+    tx.type === 'income'
+      ? 'Masuk'
+      : tx.nature === 'wajib'
+        ? 'Wajib'
+        : tx.nature === 'tabungan'
+          ? 'Tabungan'
+          : 'Jajan';
+  const sign = tx.type === 'income' ? '+' : '-';
+
+  return `
+    <div class="tx-item" data-tx-id="${tx.id}">
+      <div class="tx-left">
+        <div class="tx-icon ${badgeType}">${icon(cat.icon, 19)}</div>
+        <div class="tx-info">
+          <div class="tx-name">${esc(tx.note || cat.name)}</div>
+          <div class="tx-meta">
+            <span class="badge ${badgeType}">${badgeText}</span>
+            <span>${esc(cat.name)}</span>
+            <span>• ${formatDateID(tx.date)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="tx-amount ${tx.type}">${sign}${formatIDR(tx.amount)}</div>
+    </div>
+  `;
+}
+
+function bindTxItemClicks(container) {
+  container.querySelectorAll('.tx-item').forEach((node) => {
+    node.addEventListener('click', () => {
+      const tx = state.transactions.find((t) => t.id === node.dataset.txId);
+      if (tx) openTxModal(tx);
+    });
+  });
+}
+
+// ==========================================
+// VIEW 2: TRANSACTIONS
+// ==========================================
+function renderTransactions(s) {
+  const el = $('#view-transactions');
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  const filtered = s.transactions.filter((tx) => {
+    if (state.txFilter === 'income' && tx.type !== 'income') return false;
+    if (state.txFilter === 'wajib' && !(tx.type === 'expense' && tx.nature === 'wajib')) return false;
+    if (state.txFilter === 'jajan' && !(tx.type === 'expense' && tx.nature === 'jajan')) return false;
+    if (state.txFilter === 'tabungan' && !(tx.type === 'expense' && tx.nature === 'tabungan')) return false;
+
+    if (state.txSearch.trim()) {
+      const q = state.txSearch.toLowerCase();
+      const cat = catMap.get(tx.categoryId);
+      const hay = `${tx.note || ''} ${cat?.name || ''} ${tx.date}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const filters = [
+    { key: 'all', label: `Semua (${s.transactions.length})` },
+    { key: 'wajib', label: '<span class="dot" style="background:var(--wajib)"></span> Wajib' },
+    { key: 'jajan', label: '<span class="dot" style="background:var(--jajan)"></span> Jajan' },
+    { key: 'tabungan', label: '<span class="dot" style="background:var(--tabungan)"></span> Tabungan' },
+    { key: 'income', label: '<span class="dot" style="background:var(--income)"></span> Pemasukan' }
+  ];
+
+  el.innerHTML = `
+    <input type="search" id="tx-search-input" class="search-input" placeholder="Cari catatan atau kategori..." value="${esc(state.txSearch)}" />
+    <div class="filter-bar">
+      ${filters
+        .map(
+          (f) =>
+            `<button class="filter-chip ${state.txFilter === f.key ? 'active' : ''}" data-filter="${f.key}">${f.label}</button>`
+        )
+        .join('')}
+    </div>
+    <div class="card">
+      ${
+        filtered.length > 0
+          ? `<div class="tx-list">${filtered.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+          : `<div class="empty-state">Tidak ada transaksi yang cocok di periode ini.</div>`
+      }
+    </div>
+  `;
+
+  $('#tx-search-input').addEventListener('input', (e) => {
+    state.txSearch = e.target.value;
+    renderTransactions(s);
+    const inp = $('#tx-search-input');
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+  });
+
+  el.querySelectorAll('.filter-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.txFilter = btn.dataset.filter;
+      renderTransactions(s);
+    });
+  });
+
+  bindTxItemClicks(el);
+}
+
+// ==========================================
+// VIEW 3: MONTHLY REPORT ("Duit Gua Kemana?")
+// ==========================================
+function renderReport(s) {
+  const el = $('#view-report');
+  const prevKey = shiftPeriodKey(state.periodKey, -1);
+  const prev = getSummary(prevKey);
+
+  const expDiff = calcPctChange(s.totalExpense, prev.totalExpense);
+  const jajanDiff = calcPctChange(s.totalJajan, prev.totalJajan);
+
+  const formatDiff = (diff) => {
+    if (diff === null) return '<span class="hint">Belum ada data bulan lalu</span>';
+    if (diff === 0) return '<span class="hint">Sama dengan bulan lalu</span>';
+    const cls = diff > 0 ? 'danger' : 'income';
+    const arrow = diff > 0 ? '▲' : '▼';
+    return `<span class="badge ${cls}">${arrow} ${Math.abs(diff)}% vs bulan lalu</span>`;
+  };
+
+  const donutSvg = renderDonutChart(
+    [
+      { label: 'Wajib', value: s.totalWajib, color: 'var(--wajib)' },
+      { label: 'Jajan', value: s.totalJajan, color: 'var(--jajan)' },
+      { label: 'Tabungan', value: s.totalTabungan, color: 'var(--tabungan)' }
+    ],
+    'Total Keluar',
+    formatShortIDR(s.totalOutflow)
+  );
+
+  const barSvg = renderDailyBarChart(s.dailyTrend);
+
+  const filteredBreakdown = s.breakdown.filter((b) => {
+    if (state.reportFilter === 'wajib') return b.nature === 'wajib';
+    if (state.reportFilter === 'jajan') return b.nature === 'jajan';
+    return b.nature !== 'tabungan';
+  });
+
+  const denom = filteredBreakdown.reduce((sum, b) => sum + b.amount, 0);
+
+  let jajanHealth = '';
+  if (s.jajanOfIncomePct !== null) {
+    if (s.jajanOfIncomePct <= 30) {
+      jajanHealth = `<span class="badge income">Sehat (${s.jajanOfIncomePct}% dari pemasukan)</span>`;
+    } else {
+      jajanHealth = `<span class="badge danger">Tinggi (${s.jajanOfIncomePct}% dari pemasukan, ideal ≤30%)</span>`;
+    }
+  }
+
+  el.innerHTML = `
+    <!-- Ringkasan Akhir -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title inline-icon-text">${icon('barChart', 16)} Ringkasan ${s.range.label}</h2>
+        <button class="btn sm inline-icon-text" id="btn-export-csv">${icon('download', 14)} CSV</button>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:8px;">
+        <div class="stat-box">
+          <span class="stat-label">Total Pengeluaran</span>
+          <span class="stat-val">${formatIDR(s.totalExpense)}</span>
+          <div style="margin-top:4px;">${formatDiff(expDiff)}</div>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Total Jajan</span>
+          <span class="stat-val jajan">${formatIDR(s.totalJajan)}</span>
+          <div style="margin-top:4px;">${formatDiff(jajanDiff)}</div>
+        </div>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:0;">
+        <div class="stat-box">
+          <span class="stat-label">Sisa Cashflow</span>
+          <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Status Jatah Jajan</span>
+          <span class="stat-val ${s.sisaJajan < 0 ? 'danger' : 'income'}">
+            ${s.sisaJajan < 0 ? `Over ${formatShortIDR(Math.abs(s.sisaJajan))}` : `Sisa ${formatShortIDR(s.sisaJajan)}`}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Donut Chart Wajib vs Jajan vs Tabungan -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Komposisi Pengeluaran</h2>
+        ${jajanHealth}
+      </div>
+      <div class="donut-wrap">
+        ${donutSvg}
+        <div class="donut-legend">
+          <div class="donut-legend-row">
+            <span class="legend-item"><span class="dot" style="background:var(--wajib)"></span>Wajib</span>
+            <strong>${formatIDR(s.totalWajib)}</strong>
+          </div>
+          <div class="donut-legend-row">
+            <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan</span>
+            <strong>${formatIDR(s.totalJajan)}</strong>
+          </div>
+          <div class="donut-legend-row">
+            <span class="legend-item"><span class="dot" style="background:var(--tabungan)"></span>Tabungan</span>
+            <strong>${formatIDR(s.totalTabungan)}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Daily Trend -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Tren Pengeluaran Harian</h2>
+        ${s.peakDay && s.peakDay.total > 0 ? `<span class="hint">Tertinggi: tgl ${s.peakDay.dayLabel} (${formatShortIDR(s.peakDay.total)})</span>` : ''}
+      </div>
+      ${barSvg}
+      <div class="legend-row" style="margin-top:8px;">
+        <span class="legend-item"><span class="dot" style="background:var(--wajib)"></span>Wajib</span>
+        <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan</span>
+      </div>
+    </div>
+
+    <!-- Category Breakdown -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Duit Kemana Aja? (Per Kategori)</h2>
+      </div>
+      <div class="filter-bar">
+        <button class="filter-chip ${state.reportFilter === 'all' ? 'active' : ''}" data-rfilter="all">Semua</button>
+        <button class="filter-chip ${state.reportFilter === 'wajib' ? 'active' : ''}" data-rfilter="wajib"><span class="dot" style="background:var(--wajib)"></span> Wajib</button>
+        <button class="filter-chip ${state.reportFilter === 'jajan' ? 'active' : ''}" data-rfilter="jajan"><span class="dot" style="background:var(--jajan)"></span> Jajan</button>
+      </div>
+      ${
+        filteredBreakdown.length > 0
+          ? `<div class="breakdown-list">
+              ${filteredBreakdown
+                .map((b) => {
+                  const pct = denom > 0 ? Math.round((b.amount / denom) * 100) : 0;
+                  return `
+                    <div class="breakdown-row">
+                      <div class="breakdown-top">
+                        <span class="breakdown-name">${icon(b.icon, 16)} ${esc(b.name)} <span class="badge ${b.nature}">${b.nature}</span></span>
+                        <span><strong>${formatIDR(b.amount)}</strong> (${pct}%)</span>
+                      </div>
+                      <div class="breakdown-bar-track">
+                        <div class="breakdown-bar-fill" style="width:${pct}%;background:${b.nature === 'wajib' ? 'var(--wajib)' : 'var(--jajan)'}"></div>
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>`
+          : `<div class="empty-inline">Belum ada data pada filter ini.</div>`
+      }
+    </div>
+  `;
+
+  el.querySelectorAll('[data-rfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.reportFilter = btn.dataset.rfilter;
+      renderReport(s);
+    });
+  });
+
+  $('#btn-export-csv')?.addEventListener('click', () => {
+    const csv = buildCSV(s.transactions, state.categories);
+    downloadFile(csv, `DompetKu-Report-${state.periodKey}.csv`, 'text/csv;charset=utf-8;');
+    showToast('Report CSV berhasil diunduh');
+  });
+}
+
+// ==========================================
+// VIEW 4: RENCANA (Target Tabungan & Tagihan Rutin)
+// ==========================================
+function renderPlan(s) {
+  const el = $('#view-plan');
+  el.innerHTML = `
+    <div class="segmented" style="margin-bottom:12px;">
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="goals">${icon('target', 15)} Target Tabungan</button>
+      <button type="button" class="seg-btn inline-icon-text" style="justify-content:center;" data-plantab="bills">${icon('calendar', 15)} Template Wajib</button>
+    </div>
+    <div id="plan-subview"></div>
+  `;
+  el.querySelectorAll('[data-plantab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.plantab === state.planTab);
+    btn.addEventListener('click', () => {
+      state.planTab = btn.dataset.plantab;
+      renderPlan(s);
+    });
+  });
+
+  if (state.planTab === 'goals') {
+    renderGoalsSection($('#plan-subview'));
+  } else {
+    renderBillsSection($('#plan-subview'), s);
+  }
+}
+
+function renderGoalsSection(container) {
+  const sortedGoals = [...state.goals].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const totalTarget = sortedGoals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0);
+  const totalSaved = sortedGoals.reduce((sum, g) => sum + (Number(g.savedAmount) || 0), 0);
+  const activeMonthlyPlan = sortedGoals.reduce((sum, g) => {
+    const p = calculateGoalProjection(g);
+    return sum + (p.achieved ? 0 : p.monthly);
+  }, 0);
+
+  const canSyncTarget =
+    activeMonthlyPlan > 0 && activeMonthlyPlan !== (Number(state.settings.savingsTarget) || 0);
+
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('target', 16)} Target Tabungan & Simulasi</h2>
+          <p class="hint">Buat beberapa target sekaligus & simulasikan estimasi waktu tercapainya.</p>
+        </div>
+        <button class="btn sm primary" id="btn-add-goal">+ Target</button>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:${canSyncTarget ? '10px' : '0'};">
+        <div class="stat-box">
+          <span class="stat-label">Total Terkumpul</span>
+          <span class="stat-val tabungan">${formatShortIDR(totalSaved)}</span>
+          <span class="hint">dari ${formatShortIDR(totalTarget)}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Rencana Nabung / Bln</span>
+          <span class="stat-val">${formatShortIDR(activeMonthlyPlan)}</span>
+          <span class="hint">${sortedGoals.length} target</span>
+        </div>
+      </div>
+      ${
+        canSyncTarget
+          ? `<button class="btn sm flex-1 inline-icon-text" id="btn-sync-savings-target" style="width:100%;justify-content:center;">
+               ${icon('zap', 14)} Pakai ${formatIDR(activeMonthlyPlan)}/bln sbg Target Tabungan Otomatis
+             </button>`
+          : ''
+      }
+    </div>
+
+    ${
+      sortedGoals.length > 0
+        ? sortedGoals.map((g) => renderGoalCard(g)).join('')
+        : `<div class="card"><div class="empty-state">Belum ada target tabungan.<br/>Klik <strong>+ Target</strong> untuk mulai bikin target & simulasi kapan tercapainya!</div></div>`
+    }
+  `;
+
+  $('#btn-add-goal')?.addEventListener('click', () => openGoalModal(null));
+
+  $('#btn-sync-savings-target')?.addEventListener('click', async () => {
+    state.settings = await saveSettings({ savingsTarget: activeMonthlyPlan });
+    showToast(`Target tabungan Mode Otomatis diset ke ${formatIDR(activeMonthlyPlan)}/bln`);
+    renderAll();
+  });
+
+  container.querySelectorAll('[data-edit-goal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const g = state.goals.find((x) => x.id === btn.dataset.editGoal);
+      if (g) openGoalModal(g);
+    });
+  });
+
+  container.querySelectorAll('[data-deposit-goal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const g = state.goals.find((x) => x.id === btn.dataset.depositGoal);
+      if (g) openDepositModal(g);
+    });
+  });
+
+  container.querySelectorAll('[data-toggle-sim]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.toggleSim;
+      state.openSimGoalId = state.openSimGoalId === id ? null : id;
+      if (state.openSimGoalId && state.simOverrides[id] === undefined) {
+        const g = state.goals.find((x) => x.id === id);
+        state.simOverrides[id] = g ? Number(g.monthlyPlan) || 500000 : 500000;
+      }
+      renderGoalsSection(container);
+    });
+  });
+
+  // Bind live simulation inputs inside open sim drawer
+  if (state.openSimGoalId) {
+    const goal = state.goals.find((x) => x.id === state.openSimGoalId);
+    const slider = container.querySelector(`#sim-slider-${state.openSimGoalId}`);
+    const numInput = container.querySelector(`#sim-input-${state.openSimGoalId}`);
+    const outputEl = container.querySelector(`#sim-output-${state.openSimGoalId}`);
+    const applyBtn = container.querySelector(`#sim-apply-${state.openSimGoalId}`);
+
+    const updateSimUI = (val) => {
+      const cleanVal = Math.max(0, Number(val) || 0);
+      state.simOverrides[goal.id] = cleanVal;
+      if (outputEl) outputEl.innerHTML = buildSimResultHTML(goal, cleanVal);
+    };
+
+    slider?.addEventListener('input', (e) => {
+      if (numInput) numInput.value = e.target.value;
+      updateSimUI(e.target.value);
+    });
+
+    numInput?.addEventListener('input', (e) => {
+      const v = Number(e.target.value) || 0;
+      if (slider) slider.value = Math.min(Number(slider.max), Math.max(Number(slider.min), v));
+      updateSimUI(v);
+    });
+
+    applyBtn?.addEventListener('click', async () => {
+      const nextMonthly = Math.max(0, Number(state.simOverrides[goal.id]) || 0);
+      await putOne('goals', { ...goal, monthlyPlan: nextMonthly });
+      await loadAllData();
+      state.openSimGoalId = null;
+      showToast(`Rencana nabung "${goal.name}" diubah jadi ${formatIDR(nextMonthly)}/bln`);
+      renderAll();
+    });
+  }
+}
+
+function buildSimResultHTML(goal, simMonthly) {
+  const base = calculateGoalProjection(goal);
+  const sim = calculateGoalProjection(goal, simMonthly);
+
+  if (sim.achieved) {
+    return `Target ini sudah tercapai!`;
+  }
+  if (sim.monthly <= 0) {
+    return `Masukkan nominal nabung per bulan untuk melihat estimasi waktu.`;
+  }
+
+  let compare = '';
+  if (base.monthsNeeded && sim.monthsNeeded !== base.monthsNeeded) {
+    const diff = base.monthsNeeded - sim.monthsNeeded;
+    compare =
+      diff > 0
+        ? ` • <strong>${diff} bulan lebih cepat</strong> dari rencana saat ini!`
+        : ` • ${Math.abs(diff)} bulan lebih lama dari rencana saat ini.`;
+  }
+
+  return `Dengan nabung <strong>${formatIDR(sim.monthly)}/bulan</strong>, sisa ${formatIDR(sim.remaining)} akan tercapai dalam <strong>${sim.durationLabel}</strong> (perkiraan <strong>${sim.etaLabel}</strong>)${compare}`;
+}
+
+function renderGoalCard(goal) {
+  const p = calculateGoalProjection(goal);
+  const isSimOpen = state.openSimGoalId === goal.id;
+  const simVal =
+    state.simOverrides[goal.id] !== undefined ? state.simOverrides[goal.id] : p.monthly || 500000;
+  const sliderMax = Math.max(
+    5000000,
+    Math.ceil((p.remaining || p.target || 5000000) / 100000) * 100000
+  );
+  const sliderStep = sliderMax >= 10000000 ? 100000 : 50000;
+
+  return `
+    <div class="goal-card ${p.achieved ? 'achieved' : ''}">
+      <div class="goal-head">
+        <div class="goal-title-wrap">
+          <div class="tx-icon tabungan">${icon(goal.icon || 'target', 20)}</div>
+          <div>
+            <div class="tx-name">${esc(goal.name)}</div>
+            <div class="tx-meta">
+              ${
+                p.achieved
+                  ? `<span class="badge income">Tercapai</span>`
+                  : `<span>Rencana ${formatIDR(p.monthly)}/bln</span>`
+              }
+            </div>
+          </div>
+        </div>
+        <button class="btn sm" data-edit-goal="${goal.id}">Edit</button>
+      </div>
+
+      <div class="goal-progress-track">
+        <div class="goal-progress-fill" style="width:${p.pct}%"></div>
+      </div>
+      <div class="goal-amounts">
+        <span>Terkumpul <strong>${formatIDR(p.saved)}</strong></span>
+        <span>Target ${formatIDR(p.target)} (${p.pct}%)</span>
+      </div>
+
+      <div class="goal-eta-row">
+        <span class="inline-icon-text">${p.achieved ? `${icon('award', 15)} Target tercapai` : `${icon('clock', 14)} Estimasi: <strong>${p.durationLabel}</strong>`}</span>
+        <span>${p.achieved ? '' : `Kurang ${formatShortIDR(p.remaining)} • <strong>${p.etaLabel}</strong>`}</span>
+      </div>
+
+      <div class="goal-actions">
+        ${
+          !p.achieved
+            ? `<button class="btn sm primary flex-1" data-deposit-goal="${goal.id}">+ Nabung</button>
+               <button class="btn sm flex-1 inline-icon-text" style="justify-content:center;" data-toggle-sim="${goal.id}">${icon('sliders', 14)} ${isSimOpen ? 'Tutup Simulasi' : 'Simulasi'}</button>`
+            : `<button class="btn sm flex-1" data-deposit-goal="${goal.id}">+ Tambah Saldo</button>`
+        }
+      </div>
+
+      ${
+        isSimOpen && !p.achieved
+          ? `
+        <div class="sim-box">
+          <div class="card-title inline-icon-text" style="font-size:12px;">${icon('sliders', 14)} Simulasi Kecepatan Nabung</div>
+          <input type="range" id="sim-slider-${goal.id}" class="sim-slider" min="50000" max="${sliderMax}" step="${sliderStep}" value="${Math.min(sliderMax, Math.max(50000, simVal))}" />
+          <div class="sim-input-row">
+            <span class="hint">Rp</span>
+            <input type="number" id="sim-input-${goal.id}" inputmode="numeric" min="0" value="${simVal}" />
+            <span class="hint">/ bulan</span>
+          </div>
+          <div id="sim-output-${goal.id}" class="sim-preview">${buildSimResultHTML(goal, simVal)}</div>
+          <button type="button" id="sim-apply-${goal.id}" class="btn sm primary">Terapkan Rencana Ini</button>
+        </div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderBillsSection(container, s) {
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  // Find Wajib transactions in this period that are not yet linked to a monthly template
+  const unlinkedWajibTx = s.transactions.filter(
+    (tx) => tx.type === 'expense' && tx.nature === 'wajib' && !tx.billId
+  );
+  const unpaidCount = s.billsStatus.filter((b) => !b.isPaid).length;
+
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Template Pengeluaran Wajib</h2>
+          <p class="hint">Otomatis muncul ulang setiap bulan & mengamankan jatah jajan di Mode Otomatis.</p>
+        </div>
+        <button class="btn sm primary" id="btn-add-bill">+ Tambah</button>
+      </div>
+      <div class="summary-grid two-col" style="margin-bottom:${unlinkedWajibTx.length > 0 || unpaidCount > 1 ? '10px' : '0'};">
+        <div class="stat-box">
+          <span class="stat-label">Belum Dibayar</span>
+          <span class="stat-val danger">${formatIDR(s.unpaidBillsTotal)}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Sudah Dibayar</span>
+          <span class="stat-val income">${formatIDR(s.paidBillsTotal)}</span>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        ${
+          unlinkedWajibTx.length > 0
+            ? `<button class="btn sm inline-icon-text" id="btn-import-wajib-tpl" style="width:100%;justify-content:center;">
+                 ${icon('zap', 14)} Jadikan ${unlinkedWajibTx.length} Wajib Bulan Ini sbg Template Bulanan
+               </button>`
+            : ''
+        }
+        ${
+          unpaidCount > 1
+            ? `<button class="btn sm primary inline-icon-text" id="btn-pay-all-bills" style="width:100%;justify-content:center;">
+                 ${icon('check', 14)} Tandai Semua (${unpaidCount}) Sudah Dibayar Bulan Ini
+               </button>`
+            : ''
+        }
+      </div>
+    </div>
+
+    <div class="card">
+      ${
+        s.billsStatus.length > 0
+          ? s.billsStatus
+              .sort((a, b) => Number(a.isPaid) - Number(b.isPaid) || a.dueDay - b.dueDay)
+              .map((bill) => {
+                const cat = catMap.get(bill.categoryId) || { icon: 'zap', name: 'Tagihan' };
+                return `
+                  <div class="bill-item ${bill.isPaid ? 'paid' : ''}">
+                    <div class="tx-left" data-edit-bill="${bill.id}" style="cursor:pointer;">
+                      <div class="tx-icon wajib">${icon(cat.icon, 19)}</div>
+                      <div class="tx-info">
+                        <div class="tx-name">${esc(bill.name)}</div>
+                        <div class="tx-meta">
+                          <span>${formatIDR(bill.amount)}</span>
+                          <span>• Tgl ${bill.dueDay}</span>
+                        </div>
+                      </div>
+                    </div>
+                    ${
+                      bill.isPaid
+                        ? `<span class="badge income inline-icon-text">${icon('check', 12)} Lunas</span>`
+                        : `<button class="btn sm primary" data-pay-bill="${bill.id}">Bayar</button>`
+                    }
+                  </div>`;
+              })
+              .join('')
+          : `<div class="empty-state">Belum ada template wajib bulanan.<br/>Tambahkan manual dengan <strong>+ Tambah</strong>, atau catat pengeluaran Wajib dulu lalu klik <strong>Jadikan Template</strong> agar otomatis muncul tiap bulan.</div>`
+      }
+    </div>
+  `;
+
+  $('#btn-add-bill')?.addEventListener('click', () => openBillModal(null));
+
+  $('#btn-import-wajib-tpl')?.addEventListener('click', async () => {
+    for (const tx of unlinkedWajibTx) {
+      const cat = catMap.get(tx.categoryId);
+      const dayNum = Math.max(1, Math.min(28, Number((tx.date || '').split('-')[2]) || 1));
+      const billId = generateId('bill');
+      await putOne('bills', {
+        id: billId,
+        name: tx.note || cat?.name || 'Pengeluaran Wajib',
+        amount: Number(tx.amount),
+        categoryId: tx.categoryId,
+        dueDay: dayNum,
+        active: true
+      });
+      // Link existing transaction so this month is already marked Lunas (no duplicate)
+      await putOne('transactions', {
+        ...tx,
+        billId,
+        billPeriod: state.periodKey
+      });
+    }
+    await loadAllData();
+    showToast(`${unlinkedWajibTx.length} pos wajib disimpan sebagai template bulanan`);
+    renderAll();
+  });
+
+  $('#btn-pay-all-bills')?.addEventListener('click', async () => {
+    const unpaid = s.billsStatus.filter((b) => !b.isPaid);
+    if (unpaid.length === 0) return;
+    const today = toISODate(new Date());
+    const range = s.range;
+    const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
+
+    for (const bill of unpaid) {
+      await putOne('transactions', {
+        id: generateId('tx'),
+        type: 'expense',
+        nature: 'wajib',
+        categoryId: bill.categoryId,
+        amount: Number(bill.amount),
+        date: payDate,
+        note: bill.name,
+        billId: bill.id,
+        billPeriod: state.periodKey,
+        createdAt: Date.now()
+      });
+    }
+    await loadAllData();
+    showToast(`${unpaid.length} pengeluaran wajib dicatat lunas`);
+    renderAll();
+  });
+
+  container.querySelectorAll('[data-edit-bill]').forEach((node) => {
+    node.addEventListener('click', () => {
+      const bill = state.bills.find((b) => b.id === node.dataset.editBill);
+      if (bill) openBillModal(bill);
+    });
+  });
+
+  container.querySelectorAll('[data-pay-bill]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const bill = state.bills.find((b) => b.id === btn.dataset.payBill);
+      if (!bill) return;
+
+      const today = toISODate(new Date());
+      const range = s.range;
+      const payDate = today >= range.startISO && today <= range.endISO ? today : range.startISO;
+
+      await putOne('transactions', {
+        id: generateId('tx'),
+        type: 'expense',
+        nature: 'wajib',
+        categoryId: bill.categoryId,
+        amount: Number(bill.amount),
+        date: payDate,
+        note: bill.name,
+        billId: bill.id,
+        billPeriod: state.periodKey,
+        createdAt: Date.now()
+      });
+
+      await loadAllData();
+      showToast(`"${bill.name}" dicatat sebagai Wajib`);
+      renderAll();
+    });
+  });
+}
+
+// ==========================================
+// MODAL: TRANSACTION FORM
+// ==========================================
+let currentTxType = 'expense';
+let currentTxNature = 'jajan';
+
+function populateTxCategories(type, nature, selectedId = null) {
+  const sel = $('#tx-category');
+  const cats =
+    type === 'income'
+      ? state.categories.filter((c) => c.group === 'income')
+      : state.categories.filter((c) => c.group === nature);
+
+  // Also allow selecting other expense categories if user wants
+  const others =
+    type === 'expense'
+      ? state.categories.filter((c) => c.group !== 'income' && c.group !== nature)
+      : [];
+
+  let html = cats
+    .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
+    .join('');
+
+  if (others.length > 0) {
+    html += `<optgroup label="Kategori Lainnya">${others
+      .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
+      .join('')}</optgroup>`;
+  }
+
+  sel.innerHTML = html;
+  if (selectedId && state.categories.some((c) => c.id === selectedId)) {
+    sel.value = selectedId;
+  }
+}
+
+function updateTxTemplateVisibility() {
+  const isEditing = Boolean($('#tx-id').value);
+  const show = !isEditing && currentTxType === 'expense' && currentTxNature === 'wajib';
+  $('#tx-template-wrap').classList.toggle('hidden', !show);
+  if (!show) $('#tx-save-template').checked = false;
+}
+
+function setTxType(type) {
+  currentTxType = type;
+  $$('#tx-type-switch .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
+  $('#tx-nature-wrap').classList.toggle('hidden', type === 'income');
+  populateTxCategories(type, currentTxNature);
+  updateTxTemplateVisibility();
+}
+
+function setTxNature(nature) {
+  currentTxNature = nature;
+  $$('#tx-nature-pills .pill').forEach((p) => p.classList.toggle('active', p.dataset.nature === nature));
+  populateTxCategories(currentTxType, nature);
+  updateTxTemplateVisibility();
+}
+
+function openTxModal(tx = null) {
+  $('#modal-tx-title').textContent = tx ? 'Edit Transaksi' : 'Catat Transaksi';
+  $('#tx-id').value = tx ? tx.id : '';
+  $('#tx-amount').value = tx ? tx.amount : '';
+  $('#tx-date').value = tx ? tx.date : toISODate(new Date());
+  $('#tx-note').value = tx ? tx.note || '' : '';
+  $('#tx-save-template').checked = false;
+  $('#btn-delete-tx').classList.toggle('hidden', !tx);
+
+  currentTxType = tx ? tx.type : 'expense';
+  currentTxNature = tx && tx.nature ? tx.nature : 'jajan';
+
+  $$('#tx-type-switch .seg-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.type === currentTxType)
+  );
+  $('#tx-nature-wrap').classList.toggle('hidden', currentTxType === 'income');
+  $$('#tx-nature-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.nature === currentTxNature)
+  );
+  populateTxCategories(currentTxType, currentTxNature, tx?.categoryId);
+  updateTxTemplateVisibility();
+
+  $('#modal-tx').classList.remove('hidden');
+  setTimeout(() => $('#tx-amount').focus(), 50);
+}
+
+// ==========================================
+// MODAL: BILL FORM
+// ==========================================
+function openBillModal(bill = null) {
+  $('#modal-bill-title').textContent = bill ? 'Edit Tagihan Rutin' : 'Tambah Tagihan Rutin';
+  $('#bill-id').value = bill ? bill.id : '';
+  $('#bill-name').value = bill ? bill.name : '';
+  $('#bill-amount').value = bill ? bill.amount : '';
+  $('#bill-due').value = bill ? bill.dueDay : 1;
+  $('#btn-delete-bill').classList.toggle('hidden', !bill);
+
+  const wajibCats = state.categories.filter((c) => c.group === 'wajib');
+  $('#bill-category').innerHTML = wajibCats
+    .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`)
+    .join('');
+  if (bill?.categoryId) $('#bill-category').value = bill.categoryId;
+
+  $('#modal-bill').classList.remove('hidden');
+}
+
+// ==========================================
+// MODAL: GOAL FORM & DEPOSIT FORM
+// ==========================================
+function updateGoalModalPreview() {
+  const target = Number($('#goal-target').value) || 0;
+  const saved = Number($('#goal-saved').value) || 0;
+  const monthly = Number($('#goal-monthly').value) || 0;
+  const el = $('#goal-modal-preview');
+
+  if (target <= 0) {
+    el.innerHTML = 'Isi <strong>Target Nominal</strong> dan <strong>Rencana Nabung / Bulan</strong> untuk melihat simulasi estimasi waktu.';
+    return;
+  }
+
+  const p = calculateGoalProjection({ targetAmount: target, savedAmount: saved, monthlyPlan: monthly });
+  if (p.achieved) {
+    el.innerHTML = `Saldo terkumpul sudah memenuhi target (${formatIDR(p.target)}).`;
+  } else if (p.monthly <= 0) {
+    el.innerHTML = `Sisa yang perlu ditabung: <strong>${formatIDR(p.remaining)}</strong>. Masukkan rencana nabung/bulan untuk hitung estimasi waktunya.`;
+  } else {
+    el.innerHTML = `<strong>Simulasi:</strong> Sisa ${formatIDR(p.remaining)} dengan nabung <strong>${formatIDR(p.monthly)}/bln</strong> akan tercapai dalam <strong>${p.durationLabel}</strong> (perkiraan <strong>${p.etaLabel}</strong>).`;
+  }
+}
+
+function renderGoalIconPicker(selectedKey) {
+  const wrap = $('#goal-icon-picks');
+  const activeKey = resolveIconKey(selectedKey || 'target');
+  $('#goal-icon').value = activeKey;
+  wrap.innerHTML = PICKER_ICONS.map(
+    (k) =>
+      `<button type="button" class="icon-pick-btn ${k === activeKey ? 'active' : ''}" data-icon="${k}" aria-label="${k}">${icon(k, 19)}</button>`
+  ).join('');
+  wrap.querySelectorAll('.icon-pick-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('#goal-icon').value = btn.dataset.icon;
+      wrap.querySelectorAll('.icon-pick-btn').forEach((b) =>
+        b.classList.toggle('active', b.dataset.icon === btn.dataset.icon)
+      );
+    });
+  });
+}
+
+function openGoalModal(goal = null) {
+  $('#modal-goal-title').textContent = goal ? 'Edit Target Tabungan' : 'Tambah Target Tabungan';
+  $('#goal-id').value = goal ? goal.id : '';
+  renderGoalIconPicker(goal ? goal.icon : 'target');
+  $('#goal-name').value = goal ? goal.name : '';
+  $('#goal-target').value = goal ? goal.targetAmount : '';
+  $('#goal-saved').value = goal ? goal.savedAmount : 0;
+  $('#goal-monthly').value = goal ? goal.monthlyPlan : '';
+  $('#btn-delete-goal').classList.toggle('hidden', !goal);
+
+  updateGoalModalPreview();
+  $('#modal-goal').classList.remove('hidden');
+  setTimeout(() => $('#goal-name').focus(), 50);
+}
+
+function updateDepositPreview() {
+  const goal = state.goals.find((g) => g.id === $('#deposit-goal-id').value);
+  const amt = Math.max(0, Number($('#deposit-amount').value) || 0);
+  const el = $('#deposit-preview');
+  if (!goal) return;
+
+  const after = calculateGoalProjection({
+    ...goal,
+    savedAmount: (Number(goal.savedAmount) || 0) + amt
+  });
+
+  if (amt <= 0) {
+    el.innerHTML = `Progress saat ini: <strong>${formatIDR(goal.savedAmount)}</strong> / ${formatIDR(goal.targetAmount)}`;
+  } else if (after.achieved) {
+    el.innerHTML = `Dengan setoran ini, target <strong>${esc(goal.name)}</strong> langsung <strong>TERCAPAI (100%)</strong>.`;
+  } else {
+    el.innerHTML = `Setelah setor: <strong>${formatIDR(after.saved)}</strong> (${after.pct}%) • Sisa ${formatIDR(after.remaining)} (estimasi <strong>${after.durationLabel}</strong>, ${after.etaLabel}).`;
+  }
+}
+
+function openDepositModal(goal) {
+  $('#modal-deposit-title').textContent = `Nabung: ${goal.name}`;
+  $('#deposit-goal-id').value = goal.id;
+  $('#deposit-amount').value = goal.monthlyPlan || '';
+  $('#deposit-record-tx').checked = true;
+  $('#deposit-goal-info').textContent = `Terkumpul ${formatIDR(goal.savedAmount)} dari ${formatIDR(goal.targetAmount)}`;
+  updateDepositPreview();
+  $('#modal-goal-deposit').classList.remove('hidden');
+  setTimeout(() => $('#deposit-amount').focus(), 50);
+}
+
+// ==========================================
+// MODAL: SETTINGS & BACKUP
+// ==========================================
+function openSettingsModal() {
+  const s = state.settings;
+  const body = $('#settings-body');
+
+  body.innerHTML = `
+    <!-- Budget Mode -->
+    <div class="settings-section">
+      <h3 class="inline-icon-text">${icon('sliders', 15)} Mode Hitung "Sisa Boleh Jajan"</h3>
+      <div class="segmented" id="set-mode-switch">
+        <button type="button" class="seg-btn inline-icon-text ${s.budgetMode === 'auto' ? 'active' : ''}" style="justify-content:center;" data-mode="auto">${icon('zap', 14)} Otomatis</button>
+        <button type="button" class="seg-btn inline-icon-text ${s.budgetMode === 'manual' ? 'active' : ''}" style="justify-content:center;" data-mode="manual">${icon('edit', 14)} Manual</button>
+      </div>
+      <p class="hint">
+        <strong>Otomatis:</strong> Pemasukan − Wajib − Tagihan belum bayar − Target Tabungan.<br/>
+        <strong>Manual:</strong> Pakai angka budget jajan tetap yang kamu tentukan sendiri.
+      </p>
+
+      <div class="field">
+        <label for="set-manual-budget">Budget Jajan Manual / Bulan (Rp)</label>
+        <input type="number" id="set-manual-budget" min="0" value="${s.manualJajanBudget}" />
+      </div>
+
+      <div class="field">
+        <label for="set-savings-target">Target Tabungan / Bulan untuk Mode Otomatis (Rp)</label>
+        <input type="number" id="set-savings-target" min="0" value="${s.savingsTarget}" />
+      </div>
+    </div>
+
+    <!-- Cycle & Theme -->
+    <div class="settings-section">
+      <h3 class="inline-icon-text">${icon('calendar', 15)} Siklus Bulanan & Tampilan</h3>
+      <div class="field">
+        <label for="set-cycle-day">Tanggal Mulai Periode (1–28, misal tanggal gajian)</label>
+        <input type="number" id="set-cycle-day" min="1" max="28" value="${s.cycleStartDay}" />
+      </div>
+      <div class="field">
+        <label for="set-theme">Tema Aplikasi</label>
+        <select id="set-theme">
+          <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Terang</option>
+          <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Gelap</option>
+        </select>
+      </div>
+      <button type="button" id="btn-save-settings" class="btn primary">Simpan Pengaturan</button>
+    </div>
+
+    <!-- Custom Category -->
+    <div class="settings-section">
+      <h3 class="inline-icon-text">${icon('tag', 15)} Tambah Kategori Baru</h3>
+      <input type="text" id="new-cat-name" maxlength="30" placeholder="Nama kategori..." style="padding:11px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:16px;" />
+      <div class="icon-picker-grid" id="new-cat-icon-picks">
+        ${PICKER_ICONS.map(
+          (k, idx) =>
+            `<button type="button" class="icon-pick-btn ${idx === 0 ? 'active' : ''}" data-caticon="${k}">${icon(k, 18)}</button>`
+        ).join('')}
+      </div>
+      <div style="display:flex;gap:8px;">
+        <select id="new-cat-group" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:16px;">
+          <option value="jajan">Jajan</option>
+          <option value="wajib">Wajib</option>
+          <option value="tabungan">Tabungan</option>
+          <option value="income">Pemasukan</option>
+        </select>
+        <button type="button" id="btn-add-cat" class="btn primary">Tambah</button>
+      </div>
+      <div class="cat-chip-list">
+        ${state.categories
+          .map(
+            (c) =>
+              `<span class="cat-chip">${icon(c.icon, 14)} ${esc(c.name)} <button type="button" data-del-cat="${c.id}" title="Hapus">✕</button></span>`
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <!-- Backup & Restore -->
+    <div class="settings-section">
+      <h3 class="inline-icon-text">${icon('database', 15)} Backup & Restore (Offline)</h3>
+      <p class="hint">Semua data tersimpan lokal di perangkat ini. Export backup secara berkala agar aman jika ganti HP atau hapus cache browser.</p>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="btn-export-json" class="btn flex-1 inline-icon-text" style="justify-content:center;">${icon('download', 15)} Export JSON</button>
+        <button type="button" id="btn-import-json" class="btn flex-1 inline-icon-text" style="justify-content:center;">${icon('upload', 15)} Import JSON</button>
+        <input type="file" id="input-import-file" accept=".json,application/json" class="hidden" />
+      </div>
+      <button type="button" id="btn-reset-all" class="btn danger">Hapus Semua Data</button>
+    </div>
+  `;
+
+  let selectedCatIcon = PICKER_ICONS[0];
+  body.querySelectorAll('[data-caticon]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedCatIcon = btn.dataset.caticon;
+      body.querySelectorAll('[data-caticon]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.caticon === selectedCatIcon)
+      );
+    });
+  });
+
+  let selectedMode = s.budgetMode;
+  body.querySelectorAll('#set-mode-switch .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedMode = btn.dataset.mode;
+      body.querySelectorAll('#set-mode-switch .seg-btn').forEach((b) =>
+        b.classList.toggle('active', b.dataset.mode === selectedMode)
+      );
+    });
+  });
+
+  $('#btn-save-settings').addEventListener('click', async () => {
+    const manualJajanBudget = Math.max(0, Number($('#set-manual-budget').value) || 0);
+    const savingsTarget = Math.max(0, Number($('#set-savings-target').value) || 0);
+    const cycleStartDay = Math.max(1, Math.min(28, Number($('#set-cycle-day').value) || 1));
+    const theme = $('#set-theme').value;
+
+    state.settings = await saveSettings({
+      budgetMode: selectedMode,
+      manualJajanBudget,
+      savingsTarget,
+      cycleStartDay,
+      theme
+    });
+    state.periodKey = getCurrentPeriodKey(cycleStartDay);
+    applyTheme(theme);
+    closeModal('modal-settings');
+    showToast('Pengaturan disimpan');
+    renderAll();
+  });
+
+  $('#btn-add-cat').addEventListener('click', async () => {
+    const name = $('#new-cat-name').value.trim();
+    if (!name) return showToast('Isi nama kategori dulu');
+    const group = $('#new-cat-group').value;
+    const colorMap = { wajib: '#2563eb', jajan: '#f97316', tabungan: '#10b981', income: '#059669' };
+
+    await putOne('categories', {
+      id: generateId('cat'),
+      name,
+      icon: selectedCatIcon,
+      group,
+      color: colorMap[group] || '#64748b'
+    });
+    await loadAllData();
+    showToast(`Kategori "${name}" ditambahkan`);
+    openSettingsModal();
+  });
+
+  body.querySelectorAll('[data-del-cat]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.categories.length <= 4) return showToast('Minimal sisakan kategori dasar');
+      await deleteOne('categories', btn.dataset.delCat);
+      await loadAllData();
+      openSettingsModal();
+    });
+  });
+
+  $('#btn-export-json').addEventListener('click', async () => {
+    const backup = await exportBackup();
+    downloadFile(
+      JSON.stringify(backup, null, 2),
+      `DompetKu-Backup-${toISODate(new Date())}.json`,
+      'application/json'
+    );
+    showToast('Backup JSON berhasil diunduh');
+  });
+
+  $('#btn-import-json').addEventListener('click', () => $('#input-import-file').click());
+
+  $('#input-import-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await importBackup(parsed);
+      await loadAllData();
+      closeModal('modal-settings');
+      showToast('Data backup berhasil dipulihkan!');
+      renderAll();
+    } catch (err) {
+      showToast(err.message || 'Gagal membaca file backup');
+    }
+  });
+
+  $('#btn-reset-all').addEventListener('click', async () => {
+    if (!confirm('Hapus semua transaksi & tagihan? Pastikan kamu sudah Export Backup dulu.')) return;
+    await resetAllData();
+    await loadAllData();
+    closeModal('modal-settings');
+    showToast('Semua data telah direset');
+    renderAll();
+  });
+
+  $('#modal-settings').classList.remove('hidden');
+}
+
+function closeModal(id) {
+  $(`#${id}`).classList.add('hidden');
+}
+
+function downloadFile(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function switchView(viewName) {
+  state.view = viewName;
+  $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
+  $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
+  renderAll();
+}
+
+// ==========================================
+// INITIALIZATION & EVENT BINDINGS
+// ==========================================
+async function boot() {
+  await initDB();
+  await loadAllData();
+  updateOnlineBadge();
+  renderAll();
+
+  // Online / Offline status
+  window.addEventListener('online', updateOnlineBadge);
+  window.addEventListener('offline', updateOnlineBadge);
+
+  // Register Service Worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // PWA Install prompt
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    state.deferredPrompt = e;
+    $('#btn-install').classList.remove('hidden');
+  });
+
+  $('#btn-install').addEventListener('click', async () => {
+    if (!state.deferredPrompt) return;
+    state.deferredPrompt.prompt();
+    await state.deferredPrompt.userChoice;
+    state.deferredPrompt = null;
+    $('#btn-install').classList.add('hidden');
+  });
+
+  // Navigation
+  $$('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  $('#btn-prev-period').addEventListener('click', () => {
+    state.periodKey = shiftPeriodKey(state.periodKey, -1);
+    renderAll();
+  });
+
+  $('#btn-next-period').addEventListener('click', () => {
+    state.periodKey = shiftPeriodKey(state.periodKey, 1);
+    renderAll();
+  });
+
+  $('#fab-add').addEventListener('click', () => openTxModal(null));
+  $('#btn-settings').addEventListener('click', openSettingsModal);
+
+  // Close modals
+  $$('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.close));
+  });
+  $$('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.classList.add('hidden');
+    });
+  });
+
+  // Transaction form events
+  $$('#tx-type-switch .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setTxType(btn.dataset.type));
+  });
+  $$('#tx-nature-pills .pill').forEach((btn) => {
+    btn.addEventListener('click', () => setTxNature(btn.dataset.nature));
+  });
+  $$('.quick-amounts .chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cur = Number($('#tx-amount').value) || 0;
+      $('#tx-amount').value = cur + Number(btn.dataset.add);
+    });
+  });
+
+  $('#form-tx').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#tx-id').value || generateId('tx');
+    const amount = Number($('#tx-amount').value);
+    if (!amount || amount <= 0) return showToast('Nominal harus lebih dari 0');
+
+    const existing = state.transactions.find((t) => t.id === id);
+    const categoryId = $('#tx-category').value;
+    const dateVal = $('#tx-date').value;
+    const noteVal = $('#tx-note').value.trim();
+
+    let billId = existing?.billId;
+    let billPeriod = existing?.billPeriod;
+
+    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense
+    if (
+      !existing &&
+      currentTxType === 'expense' &&
+      currentTxNature === 'wajib' &&
+      $('#tx-save-template').checked
+    ) {
+      const cat = state.categories.find((c) => c.id === categoryId);
+      const dayNum = Math.max(1, Math.min(28, Number((dateVal || '').split('-')[2]) || 1));
+      billId = generateId('bill');
+      billPeriod = state.periodKey;
+      await putOne('bills', {
+        id: billId,
+        name: noteVal || cat?.name || 'Pengeluaran Wajib',
+        amount,
+        categoryId,
+        dueDay: dayNum,
+        active: true
+      });
+    }
+
+    await putOne('transactions', {
+      id,
+      type: currentTxType,
+      nature: currentTxType === 'income' ? 'income' : currentTxNature,
+      categoryId,
+      amount,
+      date: dateVal,
+      note: noteVal,
+      billId,
+      billPeriod,
+      createdAt: existing?.createdAt || Date.now()
+    });
+
+    await loadAllData();
+    closeModal('modal-tx');
+    showToast(
+      billId && !existing
+        ? 'Transaksi dicatat & disimpan ke Template Wajib bulanan'
+        : existing
+          ? 'Transaksi diperbarui'
+          : 'Transaksi dicatat'
+    );
+    renderAll();
+  });
+
+  $('#btn-delete-tx').addEventListener('click', async () => {
+    const id = $('#tx-id').value;
+    if (!id) return;
+    await deleteOne('transactions', id);
+    await loadAllData();
+    closeModal('modal-tx');
+    showToast('Transaksi dihapus');
+    renderAll();
+  });
+
+  // Bill form events
+  $('#form-bill').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#bill-id').value || generateId('bill');
+    const name = $('#bill-name').value.trim();
+    const amount = Number($('#bill-amount').value);
+    const dueDay = Math.max(1, Math.min(28, Number($('#bill-due').value) || 1));
+    if (!name || !amount) return;
+
+    await putOne('bills', {
+      id,
+      name,
+      amount,
+      categoryId: $('#bill-category').value,
+      dueDay,
+      active: true
+    });
+
+    await loadAllData();
+    closeModal('modal-bill');
+    showToast('Tagihan rutin disimpan');
+    renderAll();
+  });
+
+  $('#btn-delete-bill').addEventListener('click', async () => {
+    const id = $('#bill-id').value;
+    if (!id) return;
+    await deleteOne('bills', id);
+    await loadAllData();
+    closeModal('modal-bill');
+    showToast('Tagihan dihapus');
+    renderAll();
+  });
+
+  // Goal form events
+  ['#goal-target', '#goal-saved', '#goal-monthly'].forEach((sel) => {
+    $(sel).addEventListener('input', updateGoalModalPreview);
+  });
+
+  $('#form-goal').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#goal-id').value || generateId('goal');
+    const name = $('#goal-name').value.trim();
+    const goalIcon = $('#goal-icon').value.trim() || 'target';
+    const targetAmount = Number($('#goal-target').value);
+    const savedAmount = Math.max(0, Number($('#goal-saved').value) || 0);
+    const monthlyPlan = Math.max(0, Number($('#goal-monthly').value) || 0);
+    if (!name || !targetAmount || targetAmount <= 0) return;
+
+    const existing = state.goals.find((g) => g.id === id);
+    await putOne('goals', {
+      id,
+      name,
+      icon: goalIcon,
+      targetAmount,
+      savedAmount,
+      monthlyPlan,
+      createdAt: existing?.createdAt || Date.now()
+    });
+
+    await loadAllData();
+    closeModal('modal-goal');
+    showToast(existing ? 'Target tabungan diperbarui' : 'Target tabungan ditambahkan');
+    renderAll();
+  });
+
+  $('#btn-delete-goal').addEventListener('click', async () => {
+    const id = $('#goal-id').value;
+    if (!id) return;
+    await deleteOne('goals', id);
+    await loadAllData();
+    closeModal('modal-goal');
+    showToast('Target tabungan dihapus');
+    renderAll();
+  });
+
+  // Goal Deposit form events
+  $$('[data-dep-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cur = Number($('#deposit-amount').value) || 0;
+      $('#deposit-amount').value = cur + Number(btn.dataset.depAdd);
+      updateDepositPreview();
+    });
+  });
+
+  $('#deposit-amount').addEventListener('input', updateDepositPreview);
+
+  $('#form-goal-deposit').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const goalId = $('#deposit-goal-id').value;
+    const goal = state.goals.find((g) => g.id === goalId);
+    const amount = Number($('#deposit-amount').value);
+    if (!goal || !amount || amount <= 0) return;
+
+    await putOne('goals', {
+      ...goal,
+      savedAmount: (Number(goal.savedAmount) || 0) + amount
+    });
+
+    if ($('#deposit-record-tx').checked) {
+      const tabCat =
+        state.categories.find((c) => c.group === 'tabungan') || state.categories[0];
+      await putOne('transactions', {
+        id: generateId('tx'),
+        type: 'expense',
+        nature: 'tabungan',
+        categoryId: tabCat?.id || 'cat_tabungan',
+        amount,
+        date: toISODate(new Date()),
+        note: `Nabung: ${goal.name}`,
+        createdAt: Date.now()
+      });
+    }
+
+    await loadAllData();
+    closeModal('modal-goal-deposit');
+    showToast(`Berhasil nabung ${formatIDR(amount)} ke "${goal.name}"`);
+    renderAll();
+  });
+}
+
+boot();

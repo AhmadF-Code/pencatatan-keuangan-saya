@@ -1,0 +1,208 @@
+// IndexedDB Storage Layer — 100% Offline Local Storage
+const DB_NAME = 'dompetku_db';
+const DB_VERSION = 2;
+
+export const DEFAULT_SETTINGS = {
+  key: 'app',
+  budgetMode: 'auto', // 'auto' | 'manual'
+  manualJajanBudget: 1500000,
+  savingsTarget: 0,
+  cycleStartDay: 1,
+  theme: 'light'
+};
+
+export const DEFAULT_CATEGORIES = [
+  // Pemasukan
+  { id: 'cat_gaji', name: 'Gaji', icon: 'briefcase', group: 'income', color: '#0d9488' },
+  { id: 'cat_bonus', name: 'Bonus / Freelance', icon: 'trendingUp', group: 'income', color: '#10b981' },
+  { id: 'cat_inc_other', name: 'Pemasukan Lain', icon: 'coins', group: 'income', color: '#14b8a6' },
+
+  // Wajib (Needs)
+  { id: 'cat_makan', name: 'Makan Pokok', icon: 'utensils', group: 'wajib', color: '#2563eb' },
+  { id: 'cat_kos', name: 'Kos / Cicilan', icon: 'home', group: 'wajib', color: '#1d4ed8' },
+  { id: 'cat_tagihan', name: 'Listrik / Air / WiFi', icon: 'zap', group: 'wajib', color: '#0284c7' },
+  { id: 'cat_transport', name: 'Transportasi', icon: 'car', group: 'wajib', color: '#3b82f6' },
+  { id: 'cat_bulanan', name: 'Belanja Bulanan', icon: 'shoppingCart', group: 'wajib', color: '#0ea5e9' },
+  { id: 'cat_kesehatan', name: 'Kesehatan', icon: 'heartPulse', group: 'wajib', color: '#6366f1' },
+
+  // Jajan (Wants)
+  { id: 'cat_kopi', name: 'Kopi & Cemilan', icon: 'coffee', group: 'jajan', color: '#f97316' },
+  { id: 'cat_nongkrong', name: 'Nongkrong / Makan Luar', icon: 'utensils', group: 'jajan', color: '#ea580c' },
+  { id: 'cat_belanja', name: 'Belanja / Checkout', icon: 'shoppingBag', group: 'jajan', color: '#ec4899' },
+  { id: 'cat_hiburan', name: 'Hiburan / Langganan', icon: 'film', group: 'jajan', color: '#a855f7' },
+  { id: 'cat_hobi', name: 'Hobi & Lainnya', icon: 'gamepad', group: 'jajan', color: '#f59e0b' },
+
+  // Tabungan / Investasi
+  { id: 'cat_tabungan', name: 'Tabungan', icon: 'piggyBank', group: 'tabungan', color: '#059669' },
+  { id: 'cat_darurat', name: 'Dana Darurat', icon: 'shield', group: 'tabungan', color: '#047857' },
+  { id: 'cat_investasi', name: 'Investasi', icon: 'trendingUp', group: 'tabungan', color: '#16a34a' }
+];
+
+let dbPromise = null;
+
+export function openDB() {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+
+      if (!db.objectStoreNames.contains('transactions')) {
+        const txStore = db.createObjectStore('transactions', { keyPath: 'id' });
+        txStore.createIndex('date', 'date', { unique: false });
+        txStore.createIndex('type', 'type', { unique: false });
+        txStore.createIndex('nature', 'nature', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('categories')) {
+        db.createObjectStore('categories', { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains('bills')) {
+        db.createObjectStore('bills', { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'key' });
+      }
+
+      if (!db.objectStoreNames.contains('goals')) {
+        db.createObjectStore('goals', { keyPath: 'id' });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+  return dbPromise;
+}
+
+function reqToPromise(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function txDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function initDB() {
+  const db = await openDB();
+
+  // Seed categories if empty
+  const existingCats = await getAll('categories');
+  if (existingCats.length === 0) {
+    const tx = db.transaction('categories', 'readwrite');
+    const store = tx.objectStore('categories');
+    DEFAULT_CATEGORIES.forEach((c) => store.put(c));
+    await txDone(tx);
+  }
+
+  // Seed settings if missing
+  const settings = await getOne('settings', 'app');
+  if (!settings) {
+    await putOne('settings', { ...DEFAULT_SETTINGS });
+  }
+}
+
+export async function getAll(storeName) {
+  const db = await openDB();
+  const tx = db.transaction(storeName, 'readonly');
+  return reqToPromise(tx.objectStore(storeName).getAll());
+}
+
+export async function getOne(storeName, key) {
+  const db = await openDB();
+  const tx = db.transaction(storeName, 'readonly');
+  return reqToPromise(tx.objectStore(storeName).get(key));
+}
+
+export async function putOne(storeName, value) {
+  const db = await openDB();
+  const tx = db.transaction(storeName, 'readwrite');
+  tx.objectStore(storeName).put(value);
+  await txDone(tx);
+  return value;
+}
+
+export async function deleteOne(storeName, key) {
+  const db = await openDB();
+  const tx = db.transaction(storeName, 'readwrite');
+  tx.objectStore(storeName).delete(key);
+  await txDone(tx);
+}
+
+export async function getSettings() {
+  const s = await getOne('settings', 'app');
+  return { ...DEFAULT_SETTINGS, ...(s || {}) };
+}
+
+export async function saveSettings(partial) {
+  const current = await getSettings();
+  const updated = { ...current, ...partial, key: 'app' };
+  await putOne('settings', updated);
+  return updated;
+}
+
+export function generateId(prefix = 'id') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export async function exportBackup() {
+  const [transactions, categories, bills, goals, settings] = await Promise.all([
+    getAll('transactions'),
+    getAll('categories'),
+    getAll('bills'),
+    getAll('goals'),
+    getSettings()
+  ]);
+
+  return {
+    app: 'DompetKu-PWA',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    data: { transactions, categories, bills, goals, settings }
+  };
+}
+
+export async function importBackup(payload) {
+  if (!payload || !payload.data || !Array.isArray(payload.data.transactions)) {
+    throw new Error('Format file backup tidak valid.');
+  }
+
+  const db = await openDB();
+  const stores = ['transactions', 'categories', 'bills', 'goals', 'settings'];
+  const tx = db.transaction(stores, 'readwrite');
+
+  stores.forEach((name) => tx.objectStore(name).clear());
+
+  const { transactions = [], categories = [], bills = [], goals = [], settings } = payload.data;
+
+  transactions.forEach((item) => tx.objectStore('transactions').put(item));
+  const catsToRestore = categories.length > 0 ? categories : DEFAULT_CATEGORIES;
+  catsToRestore.forEach((item) => tx.objectStore('categories').put(item));
+  bills.forEach((item) => tx.objectStore('bills').put(item));
+  goals.forEach((item) => tx.objectStore('goals').put(item));
+  tx.objectStore('settings').put({ ...DEFAULT_SETTINGS, ...(settings || {}), key: 'app' });
+
+  await txDone(tx);
+}
+
+export async function resetAllData() {
+  const db = await openDB();
+  const stores = ['transactions', 'categories', 'bills', 'goals', 'settings'];
+  const tx = db.transaction(stores, 'readwrite');
+  stores.forEach((name) => tx.objectStore(name).clear());
+  DEFAULT_CATEGORIES.forEach((c) => tx.objectStore('categories').put(c));
+  tx.objectStore('settings').put({ ...DEFAULT_SETTINGS });
+  await txDone(tx);
+}
