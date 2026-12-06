@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>DompetKu — Monitoring Keuangan</title>
-  <link rel="stylesheet" href="./css/style.css?v=18" />
+  <link rel="stylesheet" href="./css/style.css?v=19" />
 </head>
 <body>
   <div class="app-shell">
@@ -126,6 +126,16 @@
           </div>
         </div>
 
+        <!-- Saving direction (only for Tabungan: Setor vs Tarik ke Saldo) -->
+        <div class="field hidden" id="tx-saving-dir-wrap">
+          <label>Aksi Tabungan</label>
+          <div class="nature-pills two-col" id="tx-saving-dir-pills">
+            <button type="button" class="pill tabungan active" data-sdir="deposit">Setor Tabungan</button>
+            <button type="button" class="pill jajan" data-sdir="withdraw">Tarik ke Saldo</button>
+          </div>
+          <p class="hint" id="tx-saving-dir-hint"></p>
+        </div>
+
         <!-- Category -->
         <div class="field">
           <label for="tx-category">Kategori</label>
@@ -147,7 +157,7 @@
 
         <!-- Note -->
         <div class="field">
-          <label for="tx-note">Catatan (opsional)</label>
+          <label for="tx-note" id="tx-note-label">Catatan (opsional)</label>
           <input type="text" id="tx-note" maxlength="100" placeholder="Misal: Kopi susu, bayar WiFi..." />
         </div>
 

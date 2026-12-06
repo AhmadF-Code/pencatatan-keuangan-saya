@@ -552,7 +552,57 @@ button,
 
 .tx-amount.income { color: var(--income); }
 .tx-amount.tabungan { color: var(--tabungan); }
+.tx-amount.withdraw { color: var(--warning); }
 .tx-amount.expense { color: var(--text); }
+
+.date-range-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.date-range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.date-range-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.date-range-field input[type="date"] {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.withdraw-log {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.withdraw-log-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--warning-soft);
+}
 
 /* Breakdown Bars */
 .breakdown-list {

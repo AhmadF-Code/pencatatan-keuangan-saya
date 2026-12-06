@@ -20,6 +20,7 @@ import {
   getCurrentPeriodKey,
   shiftPeriodKey,
   calculatePeriodSummary,
+  calculateDateRangeSummary,
   calcPctChange,
   buildCSV,
   calculateGoalProjection
@@ -40,6 +41,9 @@ const state = {
   txFilter: 'all', // all | wajib | jajan | tabungan | income
   txSearch: '',
   reportFilter: 'all', // all | wajib | jajan
+  reportPreset: 'month', // 'today' | '7days' | 'month' | 'custom'
+  reportStartDate: '',
+  reportEndDate: '',
   openSimGoalId: null,
   simOverrides: {},
   deferredPrompt: null
@@ -203,6 +207,7 @@ function renderDashboard(s) {
     s.budgetMode === 'auto'
       ? `<div class="hero-formula">
            <span>Masuk: ${formatShortIDR(s.totalIncome)}</span>
+           ${s.totalTarikTabungan > 0 ? `<span>Tarik tabungan: +${formatShortIDR(s.totalTarikTabungan)}</span>` : ''}
            <span>Wajib: -${formatShortIDR(s.totalWajib)}</span>
            ${s.unpaidBillsTotal > 0 ? `<span>Template wajib blm bayar: -${formatShortIDR(s.unpaidBillsTotal)}</span>` : ''}
            ${s.reservedSavings > 0 ? `<span>Tabungan: -${formatShortIDR(s.reservedSavings)}</span>` : ''}
@@ -211,6 +216,14 @@ function renderDashboard(s) {
            <span>Budget manual: ${s.manualAllowance > 0 ? formatIDR(s.manualAllowance) + ' / bulan' : 'Belum diatur'}</span>
            <span>(Ubah di Pengaturan)</span>
          </div>`;
+
+  const todayISO = toISODate(new Date());
+  const todaySummary = calculateDateRangeSummary({
+    startISO: todayISO,
+    endISO: todayISO,
+    transactions: state.transactions,
+    categories: state.categories
+  });
 
   const topCategories = s.breakdown.filter((b) => b.nature !== 'tabungan').slice(0, 3);
   const recentTx = s.transactions.slice(0, 5);
@@ -251,17 +264,28 @@ function renderDashboard(s) {
         <span class="stat-label">Tabungan Bulan Ini</span>
         <span class="stat-val ${s.effectiveTabungan < 0 ? 'danger' : 'tabungan'}">${formatIDR(s.effectiveTabungan)}</span>
         ${
-          s.deficitAmount > 0
-            ? `<span class="hint" style="color:var(--danger);">Defisit -${formatShortIDR(s.deficitAmount)} kurangi tabungan</span>`
-            : s.totalTabunganTarget > 0
-              ? `<span class="hint">Ke Target: ${formatShortIDR(s.totalTabunganTarget)}</span>`
-              : ''
+          s.totalTarikTabungan > 0
+            ? `<span class="hint" style="color:var(--warning);">Ditarik -${formatShortIDR(s.totalTarikTabungan)}</span>`
+            : s.deficitAmount > 0
+              ? `<span class="hint" style="color:var(--danger);">Defisit -${formatShortIDR(s.deficitAmount)} kurangi tabungan</span>`
+              : s.totalTabunganTarget > 0
+                ? `<span class="hint">Ke Target: ${formatShortIDR(s.totalTabunganTarget)}</span>`
+                : ''
         }
       </div>
       <div class="stat-box">
         <span class="stat-label">Sisa Kas</span>
         <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
       </div>
+    </div>
+
+    <!-- Quick Today Spending Shortcut -->
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;">
+      <div>
+        <div class="hint">Pengeluaran Hari Ini (${formatDateID(todayISO)})</div>
+        <div style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">${formatIDR(todaySummary.totalExpense)}</div>
+      </div>
+      <button class="btn sm" id="btn-goto-today-report">Cek Range Tanggal</button>
     </div>
 
     <!-- Wajib vs Jajan Bar -->
@@ -408,6 +432,13 @@ function renderDashboard(s) {
     state.planTab = 'goals';
     switchView('plan');
   });
+  $('#btn-goto-today-report')?.addEventListener('click', () => {
+    const today = toISODate(new Date());
+    state.reportPreset = 'today';
+    state.reportStartDate = today;
+    state.reportEndDate = today;
+    switchView('report');
+  });
   $('#btn-goto-report')?.addEventListener('click', () => switchView('report'));
   $('#btn-goto-tx')?.addEventListener('click', () => switchView('transactions'));
   bindTxItemClicks(el);
@@ -415,23 +446,41 @@ function renderDashboard(s) {
 
 function renderTxItem(tx, catMap) {
   const cat = catMap.get(tx.categoryId) || { name: 'Lainnya', icon: 'tag' };
+  const isWithdraw = tx.type === 'saving_withdraw';
   const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
-  const badgeType = tx.type === 'income' ? 'income' : isSaving ? 'tabungan' : tx.nature || 'jajan';
+  const badgeType =
+    tx.type === 'income'
+      ? 'income'
+      : isWithdraw
+        ? 'warning'
+        : isSaving
+          ? 'tabungan'
+          : tx.nature || 'jajan';
   const badgeText =
     tx.type === 'income'
       ? 'Masuk'
-      : isSaving
-        ? 'Tabungan'
-        : tx.nature === 'wajib'
-          ? 'Wajib'
-          : 'Jajan';
-  const sign = tx.type === 'income' ? '+' : isSaving ? '' : '-';
+      : isWithdraw
+        ? 'Tarik Tabungan'
+        : isSaving
+          ? 'Tabungan'
+          : tx.nature === 'wajib'
+            ? 'Wajib'
+            : 'Jajan';
+  const sign = tx.type === 'income' || isWithdraw ? '+' : isSaving ? '' : '-';
   const goal = tx.goalId ? state.goals.find((g) => g.id === tx.goalId) : null;
+  const amtClass =
+    tx.type === 'income'
+      ? 'income'
+      : isWithdraw
+        ? 'withdraw'
+        : isSaving
+          ? 'tabungan'
+          : 'expense';
 
   return `
     <div class="tx-item" data-tx-id="${tx.id}">
       <div class="tx-left">
-        <div class="tx-icon ${badgeType}">${icon(cat.icon, 19)}</div>
+        <div class="tx-icon ${isWithdraw ? 'jajan' : badgeType}">${icon(cat.icon, 19)}</div>
         <div class="tx-info">
           <div class="tx-name">${esc(tx.note || cat.name)}</div>
           <div class="tx-meta">
@@ -442,7 +491,7 @@ function renderTxItem(tx, catMap) {
           </div>
         </div>
       </div>
-      <div class="tx-amount ${tx.type === 'income' ? 'income' : isSaving ? 'tabungan' : 'expense'}">${sign}${formatIDR(tx.amount)}</div>
+      <div class="tx-amount ${amtClass}">${sign}${formatIDR(tx.amount)}</div>
     </div>
   `;
 }
@@ -464,11 +513,12 @@ function renderTransactions(s) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
 
   const filtered = s.transactions.filter((tx) => {
+    const isWithdraw = tx.type === 'saving_withdraw';
     const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
     if (state.txFilter === 'income' && tx.type !== 'income') return false;
     if (state.txFilter === 'wajib' && !(tx.type === 'expense' && tx.nature === 'wajib')) return false;
     if (state.txFilter === 'jajan' && !(tx.type === 'expense' && !isSaving && tx.nature !== 'wajib')) return false;
-    if (state.txFilter === 'tabungan' && !isSaving) return false;
+    if (state.txFilter === 'tabungan' && !(isSaving || isWithdraw)) return false;
 
     if (state.txSearch.trim()) {
       const q = state.txSearch.toLowerCase();
@@ -525,17 +575,53 @@ function renderTransactions(s) {
 }
 
 // ==========================================
-// VIEW 3: MONTHLY REPORT ("Duit Gua Kemana?")
+// VIEW 3: REPORT ("Duit Gua Kemana?" + Custom Date Range)
 // ==========================================
 function renderReport(s) {
   const el = $('#view-report');
-  const prevKey = shiftPeriodKey(state.periodKey, -1);
-  const prev = getSummary(prevKey);
+  const today = new Date();
+  const todayISO = toISODate(today);
 
-  const expDiff = calcPctChange(s.totalExpense, prev.totalExpense);
-  const jajanDiff = calcPctChange(s.totalJajan, prev.totalJajan);
+  // Determine active date range based on preset
+  let startISO = s.range.startISO;
+  let endISO = s.range.endISO;
+
+  if (state.reportPreset === 'today') {
+    startISO = todayISO;
+    endISO = todayISO;
+  } else if (state.reportPreset === '7days') {
+    const d7 = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+    startISO = toISODate(d7);
+    endISO = todayISO;
+  } else if (state.reportPreset === 'custom') {
+    startISO = state.reportStartDate || s.range.startISO;
+    endISO = state.reportEndDate || todayISO;
+  }
+
+  const isMonthMode = state.reportPreset === 'month';
+  const r = isMonthMode
+    ? s
+    : calculateDateRangeSummary({
+        startISO,
+        endISO,
+        transactions: state.transactions,
+        categories: state.categories
+      });
+
+  const rangeTitle = isMonthMode ? s.range.label : r.label;
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  let expDiff = null;
+  let jajanDiff = null;
+  if (isMonthMode) {
+    const prevKey = shiftPeriodKey(state.periodKey, -1);
+    const prev = getSummary(prevKey);
+    expDiff = calcPctChange(s.totalExpense, prev.totalExpense);
+    jajanDiff = calcPctChange(s.totalJajan, prev.totalJajan);
+  }
 
   const formatDiff = (diff) => {
+    if (!isMonthMode) return '';
     if (diff === null) return '<span class="hint">Belum ada data bulan lalu</span>';
     if (diff === 0) return '<span class="hint">Sama dengan bulan lalu</span>';
     const cls = diff > 0 ? 'danger' : 'income';
@@ -545,16 +631,16 @@ function renderReport(s) {
 
   const donutSvg = renderDonutChart(
     [
-      { label: 'Wajib', value: s.totalWajib, color: 'var(--wajib)' },
-      { label: 'Jajan', value: s.totalJajan, color: 'var(--jajan)' }
+      { label: 'Wajib', value: r.totalWajib, color: 'var(--wajib)' },
+      { label: 'Jajan', value: r.totalJajan, color: 'var(--jajan)' }
     ],
     'Pengeluaran',
-    formatShortIDR(s.totalExpense)
+    formatShortIDR(r.totalExpense)
   );
 
-  const barSvg = renderDailyBarChart(s.dailyTrend);
+  const barSvg = renderDailyBarChart(r.dailyTrend);
 
-  const filteredBreakdown = s.breakdown.filter((b) => {
+  const filteredBreakdown = r.breakdown.filter((b) => {
     if (state.reportFilter === 'wajib') return b.nature === 'wajib';
     if (state.reportFilter === 'jajan') return b.nature === 'jajan';
     return b.nature !== 'tabungan';
@@ -563,7 +649,7 @@ function renderReport(s) {
   const denom = filteredBreakdown.reduce((sum, b) => sum + b.amount, 0);
 
   let jajanHealth = '';
-  if (s.jajanOfIncomePct !== null) {
+  if (isMonthMode && s.jajanOfIncomePct !== null) {
     if (s.jajanOfIncomePct <= 30) {
       jajanHealth = `<span class="badge income">Sehat (${s.jajanOfIncomePct}% dari pemasukan)</span>`;
     } else {
@@ -571,38 +657,104 @@ function renderReport(s) {
     }
   }
 
+  const expenseList = r.transactions.filter(
+    (tx) =>
+      tx.type === 'expense' && tx.nature !== 'tabungan'
+  );
+
+  const withdrawalsHtml =
+    r.savingWithdrawals && r.savingWithdrawals.length > 0
+      ? `
+        <div class="withdraw-log">
+          <div class="hint" style="font-weight:700;color:var(--text);">Riwayat Penarikan Tabungan (Alasan Minus):</div>
+          ${r.savingWithdrawals
+            .map((w) => {
+              const g = w.goalId ? state.goals.find((x) => x.id === w.goalId) : null;
+              return `
+                <div class="withdraw-log-item" data-tx-id="${w.id}" style="cursor:pointer;">
+                  <div>
+                    <strong>${esc(w.note || 'Tanpa catatan')}</strong>
+                    <div class="hint">${formatDateID(w.date)} • ${g ? `Dari Target: ${esc(g.name)}` : 'Dari Tabungan Umum'}</div>
+                  </div>
+                  <strong style="color:var(--danger);white-space:nowrap;">-${formatIDR(w.amount)}</strong>
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      : '';
+
   el.innerHTML = `
+    <!-- Filter Rentang Tanggal -->
+    <div class="card">
+      <div class="card-header" style="margin-bottom:8px;">
+        <h2 class="card-title inline-icon-text">${icon('calendar', 16)} Rentang Tanggal Laporan</h2>
+        <button class="btn sm inline-icon-text" id="btn-export-csv">${icon('download', 14)} CSV</button>
+      </div>
+      <div class="filter-bar" style="margin-bottom:4px;">
+        <button class="filter-chip ${state.reportPreset === 'today' ? 'active' : ''}" data-rpreset="today">Hari Ini</button>
+        <button class="filter-chip ${state.reportPreset === '7days' ? 'active' : ''}" data-rpreset="7days">7 Hari</button>
+        <button class="filter-chip ${state.reportPreset === 'month' ? 'active' : ''}" data-rpreset="month">Bulan Ini</button>
+        <button class="filter-chip ${state.reportPreset === 'custom' ? 'active' : ''}" data-rpreset="custom">Custom</button>
+      </div>
+      <div class="date-range-row">
+        <div class="date-range-field">
+          <label for="report-start">Dari Tanggal</label>
+          <input type="date" id="report-start" value="${startISO}" />
+        </div>
+        <div class="date-range-field">
+          <label for="report-end">Sampai Tanggal</label>
+          <input type="date" id="report-end" value="${endISO}" />
+        </div>
+      </div>
+    </div>
+
     <!-- Ringkasan Akhir -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title inline-icon-text">${icon('barChart', 16)} Ringkasan ${s.range.label}</h2>
-        <button class="btn sm inline-icon-text" id="btn-export-csv">${icon('download', 14)} CSV</button>
+        <h2 class="card-title inline-icon-text">${icon('barChart', 16)} ${rangeTitle}</h2>
+        <span class="hint">${expenseList.length} pengeluaran</span>
       </div>
       <div class="summary-grid two-col" style="margin-bottom:8px;">
         <div class="stat-box">
           <span class="stat-label">Total Pengeluaran</span>
-          <span class="stat-val">${formatIDR(s.totalExpense)}</span>
+          <span class="stat-val">${formatIDR(r.totalExpense)}</span>
           <div style="margin-top:4px;">${formatDiff(expDiff)}</div>
         </div>
         <div class="stat-box">
           <span class="stat-label">Total Jajan</span>
-          <span class="stat-val jajan">${formatIDR(s.totalJajan)}</span>
+          <span class="stat-val jajan">${formatIDR(r.totalJajan)}</span>
           <div style="margin-top:4px;">${formatDiff(jajanDiff)}</div>
         </div>
       </div>
       <div class="summary-grid two-col" style="margin-bottom:0;">
         <div class="stat-box">
-          <span class="stat-label">Sisa Cashflow</span>
-          <span class="stat-val ${s.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(s.cashflow)}</span>
+          <span class="stat-label">Total Wajib</span>
+          <span class="stat-val wajib">${formatIDR(r.totalWajib)}</span>
         </div>
         <div class="stat-box">
-          <span class="stat-label">Status Jatah Jajan</span>
-          <span class="stat-val ${s.sisaJajan < 0 ? 'danger' : 'income'}">
-            ${s.sisaJajan < 0 ? `Over ${formatShortIDR(Math.abs(s.sisaJajan))}` : `Sisa ${formatShortIDR(s.sisaJajan)}`}
-          </span>
+          <span class="stat-label">${isMonthMode ? 'Sisa Kas Bulan Ini' : 'Pemasukan Rentang Ini'}</span>
+          <span class="stat-val ${isMonthMode && r.cashflow < 0 ? 'danger' : 'income'}">${formatIDR(isMonthMode ? r.cashflow : r.totalIncome)}</span>
         </div>
       </div>
     </div>
+
+    ${
+      !isMonthMode
+        ? `
+      <!-- Detail Daftar Pengeluaran pada Range Tanggal -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Daftar Pengeluaran (${rangeTitle})</h2>
+          <strong>${formatIDR(r.totalExpense)}</strong>
+        </div>
+        ${
+          expenseList.length > 0
+            ? `<div class="tx-list">${expenseList.map((tx) => renderTxItem(tx, catMap)).join('')}</div>`
+            : `<div class="empty-inline">Tidak ada pengeluaran pada rentang tanggal ini.</div>`
+        }
+      </div>`
+        : ''
+    }
 
     <!-- Donut Chart Pengeluaran (Terpisah dari Tabungan) -->
     <div class="card">
@@ -615,11 +767,11 @@ function renderReport(s) {
         <div class="donut-legend">
           <div class="donut-legend-row">
             <span class="legend-item"><span class="dot" style="background:var(--wajib)"></span>Wajib</span>
-            <strong>${formatIDR(s.totalWajib)}</strong>
+            <strong>${formatIDR(r.totalWajib)}</strong>
           </div>
           <div class="donut-legend-row">
             <span class="legend-item"><span class="dot" style="background:var(--jajan)"></span>Jajan</span>
-            <strong>${formatIDR(s.totalJajan)}</strong>
+            <strong>${formatIDR(r.totalJajan)}</strong>
           </div>
         </div>
       </div>
@@ -628,37 +780,46 @@ function renderReport(s) {
     <!-- Ringkasan Tabungan & Target (Terpisah dari Pengeluaran) -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title inline-icon-text">${icon('piggyBank', 16)} Ringkasan Tabungan & Target</h2>
+        <h2 class="card-title inline-icon-text">${icon('piggyBank', 16)} Ringkasan Tabungan & Penarikan</h2>
       </div>
       <div class="donut-legend" style="width:100%;">
         <div class="donut-legend-row">
           <span class="legend-item"><span class="dot" style="background:var(--tabungan)"></span>Disetor ke Tabungan Umum</span>
-          <strong>${formatIDR(s.totalTabunganUmum)}</strong>
+          <strong>+${formatIDR(r.totalTabunganUmum)}</strong>
         </div>
         <div class="donut-legend-row">
           <span class="legend-item"><span class="dot" style="background:var(--primary)"></span>Dialokasikan ke Target Tabungan</span>
-          <strong>${formatIDR(s.totalTabunganTarget)}</strong>
+          <strong>+${formatIDR(r.totalTabunganTarget)}</strong>
         </div>
         ${
-          s.deficitAmount > 0
+          r.totalTarikTabungan > 0
+            ? `<div class="donut-legend-row" style="color:var(--warning);">
+                 <span>Ditarik untuk Tambah Saldo</span>
+                 <strong>-${formatIDR(r.totalTarikTabungan)}</strong>
+               </div>`
+            : ''
+        }
+        ${
+          r.deficitAmount > 0
             ? `<div class="donut-legend-row" style="color:var(--danger);">
                  <span>Defisit Pengeluaran (mengurangi tabungan)</span>
-                 <strong>-${formatIDR(s.deficitAmount)}</strong>
+                 <strong>-${formatIDR(r.deficitAmount)}</strong>
                </div>`
             : ''
         }
         <div class="donut-legend-row" style="padding-top:8px;border-top:1px solid var(--border);">
-          <strong>Tabungan Bersih Bulan Ini</strong>
-          <strong style="color:${s.effectiveTabungan < 0 ? 'var(--danger)' : 'var(--tabungan)'};">${formatIDR(s.effectiveTabungan)}</strong>
+          <strong>Tabungan Bersih</strong>
+          <strong style="color:${r.effectiveTabungan < 0 ? 'var(--danger)' : 'var(--tabungan)'};">${formatIDR(r.effectiveTabungan)}</strong>
         </div>
       </div>
+      ${withdrawalsHtml}
     </div>
 
     <!-- Daily Trend -->
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Tren Pengeluaran Harian</h2>
-        ${s.peakDay && s.peakDay.total > 0 ? `<span class="hint">Tertinggi: tgl ${s.peakDay.dayLabel} (${formatShortIDR(s.peakDay.total)})</span>` : ''}
+        ${r.peakDay && r.peakDay.total > 0 ? `<span class="hint">Tertinggi: tgl ${r.peakDay.dayLabel} (${formatShortIDR(r.peakDay.total)})</span>` : ''}
       </div>
       ${barSvg}
       <div class="legend-row" style="margin-top:8px;">
@@ -701,6 +862,31 @@ function renderReport(s) {
     </div>
   `;
 
+  el.querySelectorAll('[data-rpreset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.reportPreset = btn.dataset.rpreset;
+      if (state.reportPreset === 'custom' && !state.reportStartDate) {
+        state.reportStartDate = startISO;
+        state.reportEndDate = endISO;
+      }
+      renderReport(s);
+    });
+  });
+
+  $('#report-start')?.addEventListener('change', (e) => {
+    state.reportPreset = 'custom';
+    state.reportStartDate = e.target.value;
+    state.reportEndDate = $('#report-end').value || e.target.value;
+    renderReport(s);
+  });
+
+  $('#report-end')?.addEventListener('change', (e) => {
+    state.reportPreset = 'custom';
+    state.reportStartDate = $('#report-start').value || e.target.value;
+    state.reportEndDate = e.target.value;
+    renderReport(s);
+  });
+
   el.querySelectorAll('[data-rfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.reportFilter = btn.dataset.rfilter;
@@ -709,9 +895,18 @@ function renderReport(s) {
   });
 
   $('#btn-export-csv')?.addEventListener('click', () => {
-    const csv = buildCSV(s.transactions, state.categories);
-    downloadFile(csv, `DompetKu-Report-${state.periodKey}.csv`, 'text/csv;charset=utf-8;');
+    const csv = buildCSV(r.transactions, state.categories);
+    const suffix = isMonthMode ? state.periodKey : `${startISO}_sd_${endISO}`;
+    downloadFile(csv, `DompetKu-Report-${suffix}.csv`, 'text/csv;charset=utf-8;');
     showToast('Report CSV berhasil diunduh');
+  });
+
+  bindTxItemClicks(el);
+  el.querySelectorAll('.withdraw-log-item').forEach((node) => {
+    node.addEventListener('click', () => {
+      const tx = state.transactions.find((t) => t.id === node.dataset.txId);
+      if (tx) openTxModal(tx);
+    });
   });
 }
 
@@ -1204,6 +1399,7 @@ function renderBillsSection(container, s) {
 // ==========================================
 let currentTxType = 'expense';
 let currentTxNature = 'jajan';
+let currentSavingDir = 'deposit'; // 'deposit' | 'withdraw'
 
 function populateTxCategories(type, nature, selectedId = null) {
   const sel = $('#tx-category');
@@ -1251,19 +1447,33 @@ function populateTxGoalSelect(type, selectedGoalId = '') {
 
   wrap.classList.remove('hidden');
   if (type === 'saving') {
-    label.textContent = 'Tujuan Target Tabungan';
-    hint.textContent =
-      state.goals.length > 0
-        ? 'Pilih target agar saldo target otomatis bertambah.'
-        : 'Belum ada target. Kamu bisa buat target di tab Rencana.';
-    sel.innerHTML =
-      `<option value="">Tabungan Umum (Tanpa Target)</option>` +
-      state.goals
-        .map(
-          (g) =>
-            `<option value="${g.id}">${esc(g.name)} (${formatShortIDR(g.savedAmount)} / ${formatShortIDR(g.targetAmount)})</option>`
-        )
-        .join('');
+    if (currentSavingDir === 'withdraw') {
+      label.textContent = 'Ambil dari Target Tabungan';
+      hint.textContent =
+        'Mengurangi tabungan (atau target yang dipilih) untuk menambah saldo kas kamu.';
+      sel.innerHTML =
+        `<option value="">Tabungan Umum (Tanpa Target)</option>` +
+        state.goals
+          .map(
+            (g) =>
+              `<option value="${g.id}">${esc(g.name)} (Saldo: ${formatShortIDR(g.savedAmount)})</option>`
+          )
+          .join('');
+    } else {
+      label.textContent = 'Tujuan Target Tabungan';
+      hint.textContent =
+        state.goals.length > 0
+          ? 'Pilih target agar saldo target otomatis bertambah.'
+          : 'Belum ada target. Kamu bisa buat target di tab Rencana.';
+      sel.innerHTML =
+        `<option value="">Tabungan Umum (Tanpa Target)</option>` +
+        state.goals
+          .map(
+            (g) =>
+              `<option value="${g.id}">${esc(g.name)} (${formatShortIDR(g.savedAmount)} / ${formatShortIDR(g.targetAmount)})</option>`
+          )
+          .join('');
+    }
   } else {
     // expense with existing goals
     label.textContent = 'Terkait Target Tabungan (opsional)';
@@ -1284,11 +1494,29 @@ function populateTxGoalSelect(type, selectedGoalId = '') {
 
 function updateTxTemplateVisibility() {
   const isEditing = Boolean($('#tx-id').value);
+  const isSavingDeposit = currentTxType === 'saving' && currentSavingDir === 'deposit';
+  const isSavingWithdraw = currentTxType === 'saving' && currentSavingDir === 'withdraw';
   const showSaveTpl =
     !isEditing &&
-    (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib'));
+    (isSavingDeposit || (currentTxType === 'expense' && currentTxNature === 'wajib'));
   $('#tx-template-wrap').classList.toggle('hidden', !showSaveTpl);
   if (!showSaveTpl) $('#tx-save-template').checked = false;
+
+  // Toggle saving direction pills & required reason note for withdrawal
+  $('#tx-saving-dir-wrap').classList.toggle('hidden', currentTxType !== 'saving');
+  $('#tx-saving-dir-hint').textContent = isSavingWithdraw
+    ? 'Saldo kas & jatah jajan kamu akan bertambah, dan alasan penarikan tercatat di Report.'
+    : 'Menyisihkan uang dari saldo kas ke tabungan / target.';
+
+  if (isSavingWithdraw) {
+    $('#tx-note-label').textContent = 'Alasan Penarikan Tabungan (wajib diisi)';
+    $('#tx-note').placeholder = 'Misal: Servis motor mendadak, tambal kebutuhan bulan ini...';
+    $('#tx-note').required = true;
+  } else {
+    $('#tx-note-label').textContent = 'Catatan (opsional)';
+    $('#tx-note').placeholder = 'Misal: Kopi susu, bayar WiFi...';
+    $('#tx-note').required = false;
+  }
 
   // For new Income: offer auto-applying unpaid monthly Wajib templates right away
   const s = getSummary(state.periodKey);
@@ -1302,10 +1530,23 @@ function updateTxTemplateVisibility() {
   }
 }
 
+function setSavingDir(dir) {
+  currentSavingDir = dir === 'withdraw' ? 'withdraw' : 'deposit';
+  $$('#tx-saving-dir-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.sdir === currentSavingDir)
+  );
+  populateTxGoalSelect(currentTxType, $('#tx-goal').value || '');
+  updateTxTemplateVisibility();
+}
+
 function setTxType(type) {
   currentTxType = type;
+  if (type !== 'saving') currentSavingDir = 'deposit';
   $$('#tx-type-switch .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
   $('#tx-nature-wrap').classList.toggle('hidden', type !== 'expense');
+  $$('#tx-saving-dir-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.sdir === currentSavingDir)
+  );
   populateTxCategories(type, currentTxNature);
   populateTxGoalSelect(type, '');
   updateTxTemplateVisibility();
@@ -1328,7 +1569,9 @@ function openTxModal(tx = null) {
   $('#btn-delete-tx').classList.toggle('hidden', !tx);
 
   const isLegacySaving = tx && tx.type === 'expense' && tx.nature === 'tabungan';
-  currentTxType = tx ? (isLegacySaving ? 'saving' : tx.type) : 'expense';
+  const isWithdraw = tx && tx.type === 'saving_withdraw';
+  currentTxType = tx ? (isLegacySaving || isWithdraw ? 'saving' : tx.type) : 'expense';
+  currentSavingDir = isWithdraw ? 'withdraw' : 'deposit';
   currentTxNature = tx && tx.nature === 'wajib' ? 'wajib' : 'jajan';
 
   $$('#tx-type-switch .seg-btn').forEach((b) =>
@@ -1337,6 +1580,9 @@ function openTxModal(tx = null) {
   $('#tx-nature-wrap').classList.toggle('hidden', currentTxType !== 'expense');
   $$('#tx-nature-pills .pill').forEach((p) =>
     p.classList.toggle('active', p.dataset.nature === currentTxNature)
+  );
+  $$('#tx-saving-dir-pills .pill').forEach((p) =>
+    p.classList.toggle('active', p.dataset.sdir === currentSavingDir)
   );
   populateTxCategories(currentTxType, currentTxNature, tx?.categoryId);
   populateTxGoalSelect(currentTxType, tx?.goalId || '');
@@ -1767,6 +2013,9 @@ async function boot() {
   $$('#tx-nature-pills .pill').forEach((btn) => {
     btn.addEventListener('click', () => setTxNature(btn.dataset.nature));
   });
+  $$('#tx-saving-dir-pills .pill').forEach((btn) => {
+    btn.addEventListener('click', () => setSavingDir(btn.dataset.sdir));
+  });
   $$('.quick-amounts .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const cur = parseMoneyInput($('#tx-amount').value);
@@ -1793,13 +2042,20 @@ async function boot() {
     const dateVal = $('#tx-date').value;
     const noteVal = $('#tx-note').value.trim();
     const goalId = currentTxType === 'income' ? '' : $('#tx-goal').value || '';
+    const isWithdraw = currentTxType === 'saving' && currentSavingDir === 'withdraw';
+    const storedType = isWithdraw ? 'saving_withdraw' : currentTxType;
+
+    if (isWithdraw && !noteVal) {
+      return showToast('Isi alasan penarikan tabungan dulu');
+    }
 
     let billId = existing?.billId;
     let billPeriod = existing?.billPeriod;
 
-    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense OR Saving
+    // If user checked "Jadikan template wajib bulanan" on a new Wajib expense OR Saving deposit
     if (
       !existing &&
+      !isWithdraw &&
       (currentTxType === 'saving' || (currentTxType === 'expense' && currentTxNature === 'wajib')) &&
       $('#tx-save-template').checked
     ) {
@@ -1821,26 +2077,28 @@ async function boot() {
 
     // Reverse previous goal impact if editing
     if (existing?.goalId) {
-      const wasSaving =
+      const wasSavingDeposit =
         existing.type === 'saving' || (existing.type === 'expense' && existing.nature === 'tabungan');
-      const prevDelta = wasSaving ? -(Number(existing.amount) || 0) : Number(existing.amount) || 0;
+      const prevDelta = wasSavingDeposit
+        ? -(Number(existing.amount) || 0)
+        : Number(existing.amount) || 0;
       await adjustGoalBalance(existing.goalId, prevDelta);
       await loadAllData();
     }
 
-    // Apply new goal impact
+    // Apply new goal impact (deposit adds; withdraw or expense subtracts)
     if (goalId) {
-      const nextDelta = currentTxType === 'saving' ? amount : -amount;
+      const nextDelta = storedType === 'saving' ? amount : -amount;
       await adjustGoalBalance(goalId, nextDelta);
     }
 
     await putOne('transactions', {
       id,
-      type: currentTxType,
+      type: storedType,
       nature:
-        currentTxType === 'income'
+        storedType === 'income'
           ? 'income'
-          : currentTxType === 'saving'
+          : storedType === 'saving' || storedType === 'saving_withdraw'
             ? 'tabungan'
             : currentTxNature,
       categoryId,
@@ -1855,7 +2113,7 @@ async function boot() {
 
     // Auto-apply unpaid Wajib templates when recording Income if checked
     let appliedBillsCount = 0;
-    if (!existing && currentTxType === 'income' && $('#tx-apply-bills').checked) {
+    if (!existing && storedType === 'income' && $('#tx-apply-bills').checked) {
       await loadAllData();
       appliedBillsCount = await applyUnpaidBillsForPeriod(state.periodKey);
     }
@@ -1869,9 +2127,11 @@ async function boot() {
           ? 'Transaksi dicatat & disimpan ke Template Wajib bulanan'
           : existing
             ? 'Transaksi diperbarui'
-            : currentTxType === 'saving'
-              ? 'Tabungan dicatat'
-              : 'Transaksi dicatat'
+            : isWithdraw
+              ? 'Penarikan tabungan dicatat & saldo bertambah'
+              : storedType === 'saving'
+                ? 'Tabungan dicatat'
+                : 'Transaksi dicatat'
     );
     renderAll();
   });

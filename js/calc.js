@@ -122,15 +122,21 @@ export function calculatePeriodSummary({
   let totalTabungan = 0;
   let totalTabunganTarget = 0;
   let totalTabunganUmum = 0;
+  let totalTarikTabungan = 0;
+  const savingWithdrawals = [];
 
   const categoryTotals = new Map();
 
   for (const tx of periodTx) {
     const amt = Number(tx.amount) || 0;
+    const isWithdraw = tx.type === 'saving_withdraw';
     const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
 
     if (tx.type === 'income') {
       totalIncome += amt;
+    } else if (isWithdraw) {
+      totalTarikTabungan += amt;
+      savingWithdrawals.push(tx);
     } else if (isSaving) {
       totalTabungan += amt;
       if (tx.goalId) totalTabunganTarget += amt;
@@ -184,19 +190,20 @@ export function calculatePeriodSummary({
 
   const totalExpense = totalWajib + totalJajan; // pure spending (excludes Tabungan)
   const totalOutflow = totalExpense + totalTabungan;
-  const netBeforeSaving = totalIncome - totalExpense; // if negative, spending exceeds income (deficit)
+  const netBeforeSaving = totalIncome + totalTarikTabungan - totalExpense;
   const deficitAmount = netBeforeSaving < 0 ? Math.abs(netBeforeSaving) : 0;
-  const effectiveTabungan = totalTabungan - deficitAmount; // deficit reduces savings
-  const cashflow = totalIncome - totalOutflow;
+  const effectiveTabungan = totalTabungan - totalTarikTabungan - deficitAmount; // withdrawals & deficit reduce savings
+  const cashflow = totalIncome + totalTarikTabungan - totalOutflow;
 
   // Sisa Boleh Jajan calculation (Switchable Auto vs Manual)
   const budgetMode = settings.budgetMode === 'manual' ? 'manual' : 'auto';
   const savingsTarget = Number(settings.savingsTarget) || 0;
   const manualAllowance = Number(settings.manualJajanBudget) || 0;
 
-  // In Auto mode: Income - Wajib paid - Unpaid routine bills - max(Tabungan recorded, Target Tabungan)
+  // In Auto mode: Income + Tarik Tabungan - Wajib paid - Unpaid routine bills - max(Tabungan recorded, Target Tabungan)
   const reservedSavings = Math.max(totalTabungan, savingsTarget);
-  const autoAllowanceRaw = totalIncome - totalWajib - unpaidBillsTotal - reservedSavings;
+  const autoAllowanceRaw =
+    totalIncome + totalTarikTabungan - totalWajib - unpaidBillsTotal - reservedSavings;
   const jajanAllowance = budgetMode === 'manual' ? manualAllowance : autoAllowanceRaw;
   const sisaJajan = jajanAllowance - totalJajan;
 
@@ -224,7 +231,7 @@ export function calculatePeriodSummary({
   const dailySafeJajan = daysLeft > 0 && sisaJajan > 0 ? Math.floor(sisaJajan / daysLeft) : 0;
 
   let jajanStatus = 'safe';
-  if (budgetMode === 'auto' && totalIncome === 0) {
+  if (budgetMode === 'auto' && totalIncome === 0 && totalTarikTabungan === 0) {
     jajanStatus = 'no-income';
   } else if (budgetMode === 'manual' && manualAllowance === 0) {
     jajanStatus = 'no-manual-budget';
@@ -279,6 +286,8 @@ export function calculatePeriodSummary({
     totalTabungan,
     totalTabunganTarget,
     totalTabunganUmum,
+    totalTarikTabungan,
+    savingWithdrawals,
     totalExpense,
     totalOutflow,
     netBeforeSaving,
@@ -322,20 +331,146 @@ export function buildCSV(transactions, categories) {
   const header = ['Tanggal', 'Tipe', 'Sifat', 'Kategori', 'Nominal', 'Catatan'];
   const rows = transactions.map((tx) => {
     const cat = catMap.get(tx.categoryId);
+    const isWithdraw = tx.type === 'saving_withdraw';
     const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
-    const tipe = tx.type === 'income' ? 'Pemasukan' : isSaving ? 'Tabungan' : 'Pengeluaran';
+    const tipe =
+      tx.type === 'income'
+        ? 'Pemasukan'
+        : isWithdraw
+          ? 'Tarik Tabungan'
+          : isSaving
+            ? 'Tabungan'
+            : 'Pengeluaran';
     const sifat =
       tx.type === 'income'
         ? 'Pemasukan'
-        : isSaving
-          ? 'Tabungan'
-          : tx.nature === 'wajib'
-            ? 'Wajib'
-            : 'Jajan';
+        : isWithdraw
+          ? 'Tarik Tabungan'
+          : isSaving
+            ? 'Tabungan'
+            : tx.nature === 'wajib'
+              ? 'Wajib'
+              : 'Jajan';
     const note = (tx.note || '').replace(/"/g, '""');
     return [tx.date, tipe, sifat, `"${cat ? cat.name : 'Lainnya'}"`, tx.amount, `"${note}"`].join(',');
   });
   return '\uFEFF' + [header.join(','), ...rows].join('\n');
+}
+
+export function calculateDateRangeSummary({ startISO, endISO, transactions = [], categories = [] }) {
+  const safeStart = startISO <= endISO ? startISO : endISO;
+  const safeEnd = startISO <= endISO ? endISO : startISO;
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const rangeTx = transactions
+    .filter((tx) => tx.date >= safeStart && tx.date <= safeEnd)
+    .sort((a, b) => (b.date === a.date ? (b.createdAt || 0) - (a.createdAt || 0) : b.date.localeCompare(a.date)));
+
+  let totalIncome = 0;
+  let totalWajib = 0;
+  let totalJajan = 0;
+  let totalTabungan = 0;
+  let totalTabunganTarget = 0;
+  let totalTabunganUmum = 0;
+  let totalTarikTabungan = 0;
+  const savingWithdrawals = [];
+  const expenseTx = [];
+  const categoryTotals = new Map();
+
+  for (const tx of rangeTx) {
+    const amt = Number(tx.amount) || 0;
+    const isWithdraw = tx.type === 'saving_withdraw';
+    const isSaving = tx.type === 'saving' || (tx.type === 'expense' && tx.nature === 'tabungan');
+
+    if (tx.type === 'income') {
+      totalIncome += amt;
+    } else if (isWithdraw) {
+      totalTarikTabungan += amt;
+      savingWithdrawals.push(tx);
+    } else if (isSaving) {
+      totalTabungan += amt;
+      if (tx.goalId) totalTabunganTarget += amt;
+      else totalTabunganUmum += amt;
+    } else {
+      const nature = tx.nature || catMap.get(tx.categoryId)?.group || 'jajan';
+      if (nature === 'wajib') totalWajib += amt;
+      else totalJajan += amt;
+      expenseTx.push(tx);
+
+      const cat = catMap.get(tx.categoryId) || {
+        id: tx.categoryId || 'other',
+        name: 'Lainnya',
+        icon: 'tag',
+        group: nature,
+        color: '#64748b'
+      };
+      const key = `${cat.id}__${nature}`;
+      const prev = categoryTotals.get(key) || {
+        categoryId: cat.id,
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.color,
+        nature,
+        amount: 0,
+        count: 0
+      };
+      prev.amount += amt;
+      prev.count += 1;
+      categoryTotals.set(key, prev);
+    }
+  }
+
+  const totalExpense = totalWajib + totalJajan;
+  const netBeforeSaving = totalIncome + totalTarikTabungan - totalExpense;
+  const deficitAmount = netBeforeSaving < 0 ? Math.abs(netBeforeSaving) : 0;
+  const effectiveTabungan = totalTabungan - totalTarikTabungan - deficitAmount;
+  const cashflow = totalIncome + totalTarikTabungan - totalExpense - totalTabungan;
+  const breakdown = Array.from(categoryTotals.values()).sort((a, b) => b.amount - a.amount);
+
+  // Daily trend across date range (cap at 62 days for clean bar chart)
+  const startDate = parseISODate(safeStart);
+  const endDate = parseISODate(safeEnd);
+  const totalDays = Math.min(62, Math.round((endDate - startDate) / 86400000) + 1);
+  const dailyMap = new Map();
+  for (let i = 0; i < totalDays; i++) {
+    const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+    const iso = toISODate(d);
+    dailyMap.set(iso, { date: iso, dayLabel: String(d.getDate()), wajib: 0, jajan: 0, total: 0 });
+  }
+  for (const tx of expenseTx) {
+    const entry = dailyMap.get(tx.date);
+    if (!entry) continue;
+    const amt = Number(tx.amount) || 0;
+    const nature = tx.nature || catMap.get(tx.categoryId)?.group || 'jajan';
+    if (nature === 'wajib') entry.wajib += amt;
+    else entry.jajan += amt;
+    entry.total += amt;
+  }
+  const dailyTrend = Array.from(dailyMap.values());
+  const peakDay = dailyTrend.reduce((max, d) => (d.total > (max?.total || 0) ? d : max), null);
+
+  return {
+    startISO: safeStart,
+    endISO: safeEnd,
+    label: safeStart === safeEnd ? formatDateID(safeStart) : `${formatDateID(safeStart)} – ${formatDateID(safeEnd)}`,
+    transactions: rangeTx,
+    expenseTx,
+    totalIncome,
+    totalWajib,
+    totalJajan,
+    totalExpense,
+    totalTabungan,
+    totalTabunganTarget,
+    totalTabunganUmum,
+    totalTarikTabungan,
+    savingWithdrawals,
+    deficitAmount,
+    effectiveTabungan,
+    cashflow,
+    breakdown,
+    dailyTrend,
+    peakDay
+  };
 }
 
 export function formatDurationID(totalMonths) {
