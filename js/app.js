@@ -291,7 +291,6 @@ function renderDashboard(s) {
     : `<div class="hero-sim-box">
          <div class="hero-sim-row">
            <span>Belum ada Plan terjadwal bulan ini</span>
-           <button type="button" id="btn-hero-add-plan" class="mode-switch-pill">+ Buat Plan</button>
          </div>
          <div style="font-size:11px;opacity:0.88;">
            Buat rencana keluar/masuk di tanggal tertentu untuk simulasi kecukupan saldo tanpa memotong saldo sekarang.
@@ -363,14 +362,9 @@ function renderDashboard(s) {
       ${greetingHtml}
       <div class="hero-top">
         <span class="hero-label">${s.carryOverEnabled ? 'Total Saldo Sekarang' : `Saldo ${s.range.shortLabel}`}</span>
-        <div style="display:flex;gap:6px;">
-          <button id="btn-hero-sim" class="mode-switch-pill inline-icon-text" title="Simulasi iseng-iseng">
-            ${icon('sliders', 12)} Simulasi
-          </button>
-          <button id="btn-hero-plan" class="mode-switch-pill inline-icon-text">
-            ${icon('calendar', 12)} + Plan
-          </button>
-        </div>
+        <button id="btn-hero-sim" class="mode-switch-pill inline-icon-text" title="Simulasi iseng-iseng">
+          ${icon('sliders', 12)} Simulasi
+        </button>
       </div>
       <div class="hero-amount">${formatIDR(s.totalSaldoSekarang)}</div>
       <div class="hero-sub">
@@ -692,8 +686,6 @@ function renderDashboard(s) {
     state.planTab = 'sim';
     switchView('plan');
   });
-  $('#btn-hero-plan')?.addEventListener('click', () => openPlanModal(null));
-  $('#btn-hero-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-add-plan')?.addEventListener('click', () => openPlanModal(null));
   $('#btn-set-daily-limit')?.addEventListener('click', openDailyLimitModal);
   $('#btn-open-budgets')?.addEventListener('click', openBudgetsModal);
