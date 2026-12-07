@@ -734,13 +734,7 @@ function renderDashboard(s) {
     state.planTab = 'goals';
     switchView('plan');
   });
-  $('#btn-goto-today-report')?.addEventListener('click', () => {
-    const today = toISODate(new Date());
-    state.reportPreset = 'today';
-    state.reportStartDate = today;
-    state.reportEndDate = today;
-    switchView('report');
-  });
+  $('#btn-goto-today-report')?.addEventListener('click', () => openDailyHistoryModal('all'));
   $('#btn-goto-report')?.addEventListener('click', () => switchView('report'));
   $('#btn-goto-tx')?.addEventListener('click', () => switchView('transactions'));
   bindTxItemClicks(el);
@@ -3028,6 +3022,205 @@ function openPlanModal(plan = null) {
 
   openModalEl('modal-plan');
   setTimeout(() => $('#plan-title').focus(), 50);
+}
+
+// ==========================================
+// MODAL: RIWAYAT MONITOR PENGELUARAN HARIAN
+// ==========================================
+let dailyHistoryFilter = 'all'; // 'all' | 'over' | 'ok'
+let dailyHistoryExpandedDate = null;
+
+function openDailyHistoryModal(filter = 'all') {
+  dailyHistoryFilter = filter;
+  dailyHistoryExpandedDate = null;
+  renderDailyHistoryModal();
+  openModalEl('modal-daily-history');
+}
+
+function renderDailyHistoryModal() {
+  const body = $('#daily-history-body');
+  const s = getSummary(state.periodKey);
+  const todayISO = toISODate(new Date());
+  const overrides = state.settings.dailyLimitOverrides || {};
+  const defaultLimit = Number(state.settings.dailyLimitDefault) || 0;
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+
+  $('#modal-daily-history-title').textContent = `Riwayat Harian (${s.range.shortLabel})`;
+
+  // Build day-by-day rows up to today (newest first)
+  const elapsedDays = s.dailyTrend
+    .filter((d) => d.date <= todayISO)
+    .map((d) => {
+      const hasOverride = overrides[d.date] !== undefined && Number(overrides[d.date]) > 0;
+      const limit = hasOverride ? Number(overrides[d.date]) : defaultLimit;
+      const spent = d.total || 0;
+      const diff = limit - spent;
+      const pct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+      const status =
+        limit <= 0 ? 'none' : spent > limit ? 'over' : 'ok';
+      return {
+        date: d.date,
+        spent,
+        wajib: d.wajib || 0,
+        jajan: d.jajan || 0,
+        limit,
+        hasOverride,
+        diff,
+        pct,
+        status,
+        isToday: d.date === todayISO
+      };
+    })
+    .reverse();
+
+  const daysWithLimit = elapsedDays.filter((d) => d.limit > 0);
+  const overDays = daysWithLimit.filter((d) => d.status === 'over');
+  const okDays = daysWithLimit.filter((d) => d.status === 'ok');
+  const disciplinePct =
+    daysWithLimit.length > 0 ? Math.round((okDays.length / daysWithLimit.length) * 100) : null;
+
+  const filtered = elapsedDays.filter((d) => {
+    if (dailyHistoryFilter === 'over') return d.status === 'over';
+    if (dailyHistoryFilter === 'ok') return d.status === 'ok';
+    return true;
+  });
+
+  body.innerHTML = `
+    <!-- Ringkasan Kedisiplinan Harian -->
+    <div class="summary-grid two-col" style="margin-bottom:0;">
+      <div class="stat-box">
+        <span class="stat-label">Hari Aman (≤ Limit)</span>
+        <span class="stat-val income">${okDays.length} hari</span>
+        <span class="hint">${disciplinePct !== null ? `${disciplinePct}% disiplin` : 'Belum ada limit'}</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Lewat Batas (Over)</span>
+        <span class="stat-val ${overDays.length > 0 ? 'danger' : ''}">${overDays.length} hari</span>
+        <span class="hint">dari ${daysWithLimit.length} hari berlimit</span>
+      </div>
+    </div>
+
+    ${
+      daysWithLimit.length === 0
+        ? `<div class="settings-section">
+             <p class="hint">Kamu belum mengatur Limit Harian. Atur limit harian dulu agar status <strong>Aman / Lewat Batas</strong> otomatis tercatat tiap hari.</p>
+             <button type="button" id="btn-dh-set-limit" class="btn sm primary">Atur Limit Harian</button>
+           </div>`
+        : ''
+    }
+
+    <div class="filter-bar" style="margin-bottom:0;">
+      <button type="button" class="filter-chip ${dailyHistoryFilter === 'all' ? 'active' : ''}" data-dhfilter="all">Semua (${elapsedDays.length})</button>
+      <button type="button" class="filter-chip ${dailyHistoryFilter === 'over' ? 'active' : ''}" data-dhfilter="over">Lewat Batas (${overDays.length})</button>
+      <button type="button" class="filter-chip ${dailyHistoryFilter === 'ok' ? 'active' : ''}" data-dhfilter="ok">Aman (${okDays.length})</button>
+    </div>
+
+    ${
+      filtered.length > 0
+        ? `<div class="breakdown-list">
+            ${filtered
+              .map((d) => {
+                const isExpanded = dailyHistoryExpandedDate === d.date;
+                const barColor =
+                  d.status === 'over'
+                    ? 'var(--danger)'
+                    : d.pct >= 80
+                      ? 'var(--warning)'
+                      : 'var(--primary)';
+                const badgeHtml =
+                  d.status === 'over'
+                    ? `<span class="badge danger">Over +${formatShortIDR(Math.abs(d.diff))}</span>`
+                    : d.status === 'ok'
+                      ? `<span class="badge income">Aman</span>`
+                      : `<span class="badge">Tanpa Limit</span>`;
+                const dayTx = isExpanded
+                  ? s.transactions.filter(
+                      (tx) => tx.date === d.date && tx.type === 'expense' && tx.nature !== 'tabungan'
+                    )
+                  : [];
+
+                return `
+                  <div class="breakdown-row clickable" data-dh-date="${d.date}" style="padding:10px;margin:0;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt);">
+                    <div class="breakdown-top">
+                      <span class="breakdown-name">
+                        ${formatDateID(d.date)}
+                        ${d.isToday ? `<span class="badge wajib">Hari Ini</span>` : ''}
+                      </span>
+                      ${badgeHtml}
+                    </div>
+                    <div class="goal-amounts">
+                      <span>Keluar: <strong>${formatIDR(d.spent)}</strong></span>
+                      <span>${d.limit > 0 ? `Limit ${formatIDR(d.limit)}${d.hasOverride ? ' (khusus)' : ''}` : '-'}</span>
+                    </div>
+                    ${
+                      d.limit > 0
+                        ? `<div class="breakdown-bar-track">
+                             <div class="breakdown-bar-fill" style="width:${Math.min(100, d.pct)}%;background:${barColor}"></div>
+                           </div>`
+                        : ''
+                    }
+                    ${
+                      isExpanded
+                        ? `<div class="drilldown-list">
+                             ${
+                               dayTx.length > 0
+                                 ? dayTx
+                                     .map((tx) => {
+                                       const cat = catMap.get(tx.categoryId) || { name: 'Lainnya' };
+                                       return `
+                                         <div class="drilldown-item" data-dh-tx="${tx.id}">
+                                           <div>
+                                             <strong>${esc(tx.note || cat.name)}</strong>
+                                             <div class="hint">${esc(cat.name)} • ${tx.nature === 'wajib' ? 'Wajib' : 'Jajan'}</div>
+                                           </div>
+                                           <strong>${formatIDR(tx.amount)}</strong>
+                                         </div>`;
+                                     })
+                                     .join('')
+                                 : `<div class="hint">Tidak ada pengeluaran di tanggal ini.</div>`
+                             }
+                           </div>`
+                        : ''
+                    }
+                  </div>`;
+              })
+              .join('')}
+          </div>`
+        : `<div class="empty-inline">Tidak ada hari pada filter ini.</div>`
+    }
+  `;
+
+  $('#btn-dh-set-limit')?.addEventListener('click', () => {
+    closeModal('modal-daily-history');
+    openDailyLimitModal();
+  });
+
+  body.querySelectorAll('[data-dhfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dailyHistoryFilter = btn.dataset.dhfilter;
+      renderDailyHistoryModal();
+    });
+  });
+
+  body.querySelectorAll('[data-dh-date]').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dh-tx]')) return;
+      const dt = row.dataset.dhDate;
+      dailyHistoryExpandedDate = dailyHistoryExpandedDate === dt ? null : dt;
+      renderDailyHistoryModal();
+    });
+  });
+
+  body.querySelectorAll('[data-dh-tx]').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tx = state.transactions.find((t) => t.id === item.dataset.dhTx);
+      if (tx) {
+        closeModal('modal-daily-history');
+        openTxModal(tx);
+      }
+    });
+  });
 }
 
 // ==========================================
